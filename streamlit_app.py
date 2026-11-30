@@ -68,6 +68,9 @@ st.markdown(f"""
   .gc-timeline div {{ margin-bottom: 8px; }}
   .gc-timeline b {{ color: {MAROON}; }}
   button[data-baseweb="tab"] p {{ font-size: 1rem; font-weight: 600; }}
+  .gc-newhere {{ font-size: 1.12rem; font-weight: 600; color: #2B2B2B; margin: 2px 0 16px; }}
+  .gc-newhere b {{ color: {MAROON}; }}
+  .gc-side-intro {{ font-size: 1rem; line-height: 1.5; color: #3D3D3D; margin-bottom: 14px; }}
   .gc-flow {{ display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin: 0 0 12px; }}
   .gc-flow-step {{ flex:1 1 220px; display:flex; gap:10px; align-items:flex-start; background:{MAROON_TINT};
     border:1px solid {MAROON_LIGHT}; border-radius:10px; padding:10px 12px; }}
@@ -206,7 +209,7 @@ st.markdown("""
   <div class="gc-flow-step"><span>3</span><div><b>Certificates are issued, sold and used once</b>
     <small>1 per MWh; a used certificate is locked forever</small></div></div>
 </div>
-<p class="gc-muted" style="margin:-4px 0 14px">New here? Start with the <b>Guided demo</b>, then try your own data.</p>
+<p class="gc-newhere">New here? Start with the <b>Guided demo</b>, then try your own data.</p>
 """, unsafe_allow_html=True)
 
 s = c.stats()
@@ -231,8 +234,10 @@ def short(address: str) -> str:
 with st.sidebar:
     info = c.info()
     st.markdown("### System overview")
-    st.caption("Each session runs its own private blockchain with the project's compiled contracts. "
-               "State is isolated per visitor and resets on restart.")
+    st.markdown('<p class="gc-side-intro">Each session runs its own private blockchain with the project\'s '
+                'compiled contracts. State is isolated per visitor and resets on restart.</p>',
+                unsafe_allow_html=True)
+
 
     def kv(rows, title):
         items = "".join(f'<div class="gc-kv-row"><span>{k}</span><span>{v}</span></div>' for k, v in rows)
@@ -260,8 +265,7 @@ with st.sidebar:
     if st.button("Restart the demo", width="stretch", help="Start again with a fresh blockchain"):
         reset()
         st.rerun()
-    st.caption("Source code and documentation: [github.com/Nithya162/green-cert-registry]"
-               "(https://github.com/Nithya162/green-cert-registry)")
+    st.caption("CSE 540 · Team G3 · Arizona State University")
 
 tab_tour, tab_own, tab_try, tab_registry, tab_how = st.tabs(
     ["Guided demo", "Process your own data", "Try it yourself", "Registry", "How it works"])

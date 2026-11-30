@@ -9,8 +9,10 @@ Shri Nithya, Akash Radhakrishnan Jayasankar, Nithyashree Ravikumar, Mithun Menon
 
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://green-cert-registry.streamlit.app)
 
-No installation, wallet or sign-up needed. Each visitor gets a private blockchain running the project's
-real smart contracts, so you can click anything without breaking it for others.
+Click the link and the app starts in your browser: no installation, wallet, keys or sign-up. Each visitor gets
+a fresh private blockchain running the project's real smart contracts, with demo farms and companies already
+registered, so you can click anything without breaking it for others. (The first load can take up to a minute
+while the app wakes up.)
 
 ---
 
@@ -37,7 +39,7 @@ This project fixes both:
 |---|---|---|
 | **Guided demo** | Click six buttons in order and read what happens: report → verify → sell → retire → cheating stopped → regulator decides | 2 min |
 | **Process your own data** | Register your own farm, type or upload 24 hours of energy and sunlight (today's date is filled in), and watch every stage: fingerprint → smart contract checks → hour-by-hour Data Checker → certificates | 3 min |
-| **Try it yourself** | Pick a role (farm, company, Data Checker, regulator, or an outsider) and follow the **Things to try** list. Today's date is the default for new readings | free |
+| **Try it yourself** | Pick a role (farm, company, Data Checker, regulator, or an outsider) and follow the **Things to try** list. As a farm, submit a reading (today's date is filled in), then click **Run the Data Checker now** to see it approved or flagged | free |
 | **Registry** | The public record: every certificate with its full history, every reading, every member | |
 
 Blocked actions are explained in plain English, with the smart contract's error underneath. The sidebar shows the
