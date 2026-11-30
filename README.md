@@ -285,7 +285,7 @@ Valid → `approveReading`; otherwise → `flagReading` with a short reason for 
 
 ```bash
 # 1. Clone and install contract dependencies
-git clone https://github.com/Nithya162/green-cert-registry.git
+git clone <this repository's URL>   # the green "Code" button on the GitHub page
 cd green-cert-registry
 npm install
 
@@ -333,7 +333,7 @@ npm run app
 **Host it for free on Streamlit Community Cloud**
 1. Push the repository to GitHub (it must include `app/contracts.json`, `.streamlit/config.toml` and `requirements.txt`).
 2. Go to <https://share.streamlit.io>, sign in with GitHub, click **Create app**.
-3. Repository `Nithya162/green-cert-registry`, branch `main`, main file `streamlit_app.py`.
+3. Choose this repository (`green-cert-registry`), branch `main`, main file `streamlit_app.py`.
 4. Set **App URL** to `green-cert-registry` so the link at the top of this README works
    (`https://green-cert-registry.streamlit.app`).
 5. Under **Advanced settings** choose Python **3.12**, then **Deploy**.
