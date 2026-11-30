@@ -40,7 +40,7 @@
         <div class="card">
           <h2>Certificate history</h2>
           <form id="certLookup" class="row">
-            <input name="id" type="number" min="1" placeholder="Certificate ID" required>
+            <input name="id" type="number" min="1" placeholder="Certificate number, e.g. 1" required>
             <button>Look up</button>
           </form>
           <div id="certResult"></div>
@@ -49,7 +49,7 @@
         <div class="card">
           <h2>Producer details</h2>
           <form id="producerLookup" class="row">
-            <input name="address" placeholder="Producer address 0x..." required>
+            <input name="address" placeholder="Farm address, e.g. 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" required>
             <button>Look up</button>
           </form>
           <div id="producerResult"></div>
@@ -89,7 +89,7 @@
 
         <form class="card" id="suspendProducer">
           <h2>Suspend / reinstate producer</h2>
-          <input name="address" placeholder="Producer address 0x..." required>
+          <input name="address" placeholder="Farm address, e.g. 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" required>
           <input name="reason" placeholder="Reason (for suspension)">
           <div class="row">
             <button>Suspend</button>
