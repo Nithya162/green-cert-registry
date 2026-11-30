@@ -710,7 +710,17 @@ with tab_try:
                         "Reading": f"#{r['id']}", "Day": fmt_day(r["start"]), "Energy (kWh)": f"{r['energy']:,}",
                         "Status": r["status"], "Data Checker note": r["note"]} for r in reversed(mine)])),
                         hide_index=True, width="stretch")
-                    st.caption("Pending readings are decided when the Data Checker runs (act as Data Checker).")
+                    waiting = [r for r in mine if r["status"] == "Pending"]
+                    if waiting:
+                        with st.container(border=True):
+                            st.markdown(f"**Next step: Data Checker** · {len(waiting)} reading(s) waiting")
+                            st.caption("The independent Data Checker reviews the raw data (fingerprint, claimed "
+                                       "total, and every hour against the four rules), then approves the reading "
+                                       "and issues certificates, or flags it for the regulator. It signs with its "
+                                       "own account, not the farm's.")
+                            if st.button("Run the Data Checker now", type="primary", key=f"inline_check_{actor}"):
+                                flash("inline_check", c.run_data_checker())
+                    show_flash("inline_check")
                 certificate_actions(actor)
 
         elif role == "Buyer":

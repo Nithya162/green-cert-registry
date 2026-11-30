@@ -262,7 +262,7 @@ class DemoChain:
             reading_id = self.certs.functions.totalReadings().call()
             span = "full day" if hours == 24 else f"00:00–{hours:02d}:00 UTC so far"
             outcome.message = (f"Reading #{reading_id} submitted: {energy:,} kWh for {fmt_day(start)} ({span}). "
-                               f"It now waits for the Data Checker.")
+                               f"Next: run the Data Checker to approve or flag it.")
         return outcome
 
     def run_data_checker(self) -> list[dict]:
