@@ -325,6 +325,24 @@ Failed actions show the contract's error name (e.g. `ReceiverNotBuyer(0x…)`).
    ```
 5. Serve the frontend (`npm run frontend`), connect MetaMask on Sepolia as the regulator and register members from the *Regulator* tab.
 
+### Public explorer on Streamlit Community Cloud
+
+`streamlit_app.py` is a read-only explorer anyone can open without a wallet: readings, certificates,
+each certificate's history, and members. It never holds a private key.
+
+1. Deploy the contracts to Sepolia (steps above). This writes `deployments/sepolia.json`.
+2. Commit and push that file, so the app can find the contract addresses:
+   ```bash
+   git add deployments/sepolia.json && git commit -m "Sepolia deployment" && git push
+   ```
+3. Go to <https://share.streamlit.io>, sign in with GitHub, click **Create app**, choose this
+   repository, branch `main`, main file `streamlit_app.py`, then **Deploy**.
+4. Optional, under **Advanced settings → Secrets**: `RPC_URL = "<your Sepolia RPC URL>"`.
+   Without it the app uses a free public Sepolia node.
+
+Run it locally with `data-checker/venv/bin/streamlit run streamlit_app.py` (it uses
+`deployments/localhost.json` when there is no Sepolia deployment).
+
 ---
 
 ## 9. Testing and Evaluation
