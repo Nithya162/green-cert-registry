@@ -7,7 +7,7 @@
 //   2. Sunny Farm submits an honest reading, the Data Checker approves it
 //   3. Certificates are issued (1 per 1000 kWh, remainder carried forward)
 //   4. Sunny Farm sells a certificate to Company X, Company X retires it
-//   5. Cheating attempts are blocked by the smart contracts
+//   5. Seven cheating attempts are blocked by the smart contracts
 //   6. A suspicious reading is flagged and rejected by the regulator
 const hre = require("hardhat");
 const { ethers } = hre;
@@ -26,6 +26,9 @@ function short(addr) {
   return addr.slice(0, 6) + "..." + addr.slice(-4);
 }
 
+// Contracts whose custom errors we can decode (filled in after deployment).
+const decoders = [];
+
 // Tries an action that SHOULD fail and prints the contract's error message.
 async function expectBlocked(label, action) {
   try {
@@ -38,12 +41,17 @@ async function expectBlocked(label, action) {
   }
 }
 
-// Turns a raw blockchain error into the short message written in the contract.
+// Turns a raw blockchain error into the custom error name and its arguments,
+// e.g. "CertificateAlreadyRetired(1)".
 function cleanReason(err) {
+  const data = err.data || err.error?.data || err.info?.error?.data;
+  for (const contract of decoders) {
+    try {
+      const parsed = contract.interface.parseError(data);
+      if (parsed) return `${parsed.name}(${parsed.args.map(String).join(", ")})`;
+    } catch (_) { /* not this contract's error */ }
+  }
   const msg = err.shortMessage || err.reason || err.message || String(err);
-  const text = msg.match(/reason string '([^']+)'/);
-  if (text) return text[1];
-  if (msg.includes("AccessControlUnauthorizedAccount")) return "Missing required role (OpenZeppelin AccessControl)";
   return msg.replace("execution reverted: ", "");
 }
 
@@ -70,6 +78,7 @@ async function main() {
   await roles.waitForDeployment();
   const certs = await (await ethers.getContractFactory("CertificateRegistry")).deploy(await roles.getAddress());
   await certs.waitForDeployment();
+  decoders.push(roles, certs);
   console.log(`  RoleRegistry        at ${await roles.getAddress()}`);
   console.log(`  CertificateRegistry at ${await certs.getAddress()}`);
   console.log(`  Regulator account   ${short(regulator.address)}`);
@@ -91,7 +100,7 @@ async function main() {
   // ------------------------------------------------------------------
   step("STEP 3  Sunny Farm submits a reading, Data Checker approves it");
   const day = 86400;
-  const t0 = 1767225600; // 1 Jan 2026, used as a fixed example period
+  const t0 = 1767225600; // 1 Jan 2026, used as a fixed example period (must be in the past)
   await (await certs.connect(sunnyFarm).submitReading(t0, t0 + day, 2500, dataHash("sunny-2026-01-01"))).wait();
   let r = await certs.getReading(1);
   console.log(`  Reading #1  ${r.energyKWh} kWh  status: ${READING_STATUS[r.status]}`);
@@ -134,6 +143,10 @@ async function main() {
   );
   await expectBlocked("Sunny Farm tries to sell certificate #2 to an unregistered account", () =>
     certs.connect(sunnyFarm).transferCertificate(2, shadyFarm.address)
+  );
+  // 500 kW x 24 h x 105% = 12,600 kWh is the most this farm could make in a day
+  await expectBlocked("Sunny Farm claims 20,000 kWh in one day (impossible for 500 kW)", () =>
+    certs.connect(sunnyFarm).submitReading(t0 + 5 * day, t0 + 6 * day, 20000, dataHash("inflated"))
   );
 
   // ------------------------------------------------------------------

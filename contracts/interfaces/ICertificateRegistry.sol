@@ -39,7 +39,7 @@ interface ICertificateRegistry {
         uint256 periodStart;  // start of the measured period (unix time)
         uint256 periodEnd;    // end of the measured period (unix time)
         uint256 energyKWh;    // energy the producer claims was generated
-        bytes32 dataHash;     // hash of the raw meter and sunlight data, proves data was not edited later
+        bytes32 dataHash;     // keccak256 of the raw meter and sunlight data, proves data was not edited later
         ReadingStatus status;
         string flagReason;    // filled in by the Data Checker when a reading is flagged
     }
@@ -63,13 +63,43 @@ interface ICertificateRegistry {
     }
 
     // ------------------------------------------------------------------
+    // Errors
+    // ------------------------------------------------------------------
+
+    error ZeroAddress();
+    /// @notice Caller does not hold the role the function requires.
+    error Unauthorized(address caller);
+    error EmptyField(string field);
+    /// @notice periodEnd must be after periodStart and not in the future.
+    error InvalidPeriod(uint256 periodStart, uint256 periodEnd);
+    /// @notice The measured period is longer than MAX_PERIOD.
+    error PeriodTooLong(uint256 duration, uint256 maxDuration);
+    error ZeroEnergy();
+    /// @notice A single reading may claim at most MAX_ENERGY_PER_READING_KWH.
+    error EnergyAboveLimit(uint256 energyKWh, uint256 limitKWh);
+    /// @notice Claimed energy is more than the farm's installed capacity could produce in the period.
+    error ExceedsCapacity(uint256 energyKWh, uint256 maxPossibleKWh);
+    error InvalidDataHash();
+    error DuplicateDataHash(bytes32 dataHash);
+    error ReadingNotFound(uint256 readingId);
+    /// @notice The reading is not in the status the action needs.
+    error InvalidReadingStatus(uint256 readingId, ReadingStatus current);
+    /// @notice The producer behind the reading is suspended.
+    error ProducerNotActive(address producer);
+    error CertificateNotFound(uint256 certificateId);
+    error NotCertificateOwner(uint256 certificateId, address caller);
+    error CertificateAlreadyRetired(uint256 certificateId);
+    error ReceiverNotBuyer(address receiver);
+    error SelfTransfer();
+
+    // ------------------------------------------------------------------
     // Events (form the public history of every certificate)
     // ------------------------------------------------------------------
 
     event ReadingSubmitted(uint256 indexed readingId, address indexed producer, uint256 energyKWh, bytes32 dataHash);
     event ReadingApproved(uint256 indexed readingId, uint256 certificatesIssued);
     event ReadingFlagged(uint256 indexed readingId, string reason);
-    event FlaggedReadingReviewed(uint256 indexed readingId, bool approved);
+    event FlaggedReadingReviewed(uint256 indexed readingId, bool approved, uint256 certificatesIssued);
     event CertificateIssued(uint256 indexed certificateId, uint256 indexed readingId, address indexed producer);
     event CertificateTransferred(uint256 indexed certificateId, address indexed from, address indexed to);
     event CertificateRetired(uint256 indexed certificateId, address indexed owner, string note);
@@ -79,8 +109,9 @@ interface ICertificateRegistry {
     // ------------------------------------------------------------------
 
     /// @notice Submits a generation reading for validation.
-    /// @dev Only an ACTIVE PRODUCER, and only for itself. Reverts if the same
-    ///      dataHash was already submitted, so one reading cannot be used twice.
+    /// @dev Only an ACTIVE PRODUCER, and only for itself. Reverts if the period is
+    ///      invalid or in the future, the energy is zero or physically impossible
+    ///      for the farm's capacity, or the same dataHash was already submitted.
     /// @return readingId ID of the new reading.
     function submitReading(
         uint256 periodStart,
@@ -94,12 +125,12 @@ interface ICertificateRegistry {
     // ------------------------------------------------------------------
 
     /// @notice Approves a reading that passed off-chain checks and issues certificates.
-    /// @dev Only CHECKER. Reading must be Pending. Adds energy to the producer's
-    ///      balance and issues one certificate per full 1000 kWh.
+    /// @dev Only CHECKER. Reading must be Pending and its producer still active.
+    ///      Adds energy to the producer's balance and issues one certificate per full 1000 kWh.
     function approveReading(uint256 readingId) external;
 
     /// @notice Flags a suspicious reading (e.g. power at night, output above capacity).
-    /// @dev Only CHECKER. No certificates are issued for a flagged reading.
+    /// @dev Only CHECKER. Reason must not be empty. No certificates are issued.
     function flagReading(uint256 readingId, string calldata reason) external;
 
     // ------------------------------------------------------------------
@@ -110,6 +141,13 @@ interface ICertificateRegistry {
     /// @dev Only REGULATOR. approve = true issues certificates, false marks it Rejected.
     function reviewFlaggedReading(uint256 readingId, bool approve) external;
 
+    /// @notice Emergency stop: freezes every state-changing action.
+    /// @dev Only REGULATOR. Lookups keep working while paused.
+    function pause() external;
+
+    /// @notice Lifts the emergency stop.
+    function unpause() external;
+
     // ------------------------------------------------------------------
     // Owner actions
     // ------------------------------------------------------------------
@@ -119,7 +157,8 @@ interface ICertificateRegistry {
     function transferCertificate(uint256 certificateId, address to) external;
 
     /// @notice Retires (uses) a certificate to claim the clean energy.
-    /// @dev Only the current owner. After this the certificate is locked forever.
+    /// @dev Only the current owner. Note must not be empty. After this the
+    ///      certificate is locked forever.
     function retireCertificate(uint256 certificateId, string calldata note) external;
 
     // ------------------------------------------------------------------
@@ -131,4 +170,6 @@ interface ICertificateRegistry {
     function getCertificatesOf(address owner) external view returns (uint256[] memory);
     function getPendingEnergyKWh(address producer) external view returns (uint256);
     function totalCertificates() external view returns (uint256);
+    function totalReadings() external view returns (uint256);
+    function isDataHashUsed(bytes32 dataHash) external view returns (bool);
 }

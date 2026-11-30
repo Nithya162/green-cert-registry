@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Green Cert Registry</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- ethers v6, copied from node_modules so the page works offline -->
+  <script src="vendor/ethers.umd.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Green Cert Registry</h1>
+      <p>Renewable energy certificates with on-chain history and off-chain data checks</p>
+    </div>
+    <div class="wallet">
+      <select id="accountSelect" aria-label="Account"></select>
+      <button id="connectBtn">Connect MetaMask</button>
+      <div id="whoami" class="muted">Not connected (read-only)</div>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <nav id="tabs">
+    <button data-tab="public" class="active">Public lookup</button>
+    <button data-tab="regulator">Regulator</button>
+    <button data-tab="producer">Producer</button>
+    <button data-tab="checker">Data Checker</button>
+    <button data-tab="owner">My certificates</button>
+  </nav>
+
+  <main>
+    <!-- ============================================================ PUBLIC -->
+    <section id="tab-public" class="tab">
+      <div class="stats" id="stats"></div>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Certificate history</h2>
+          <form id="certLookup" class="row">
+            <input name="id" type="number" min="1" placeholder="Certificate ID" required>
+            <button>Look up</button>
+          </form>
+          <div id="certResult"></div>
+        </div>
+
+        <div class="card">
+          <h2>Producer details</h2>
+          <form id="producerLookup" class="row">
+            <input name="address" placeholder="Producer address 0x..." required>
+            <button>Look up</button>
+          </form>
+          <div id="producerResult"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>All readings</h2>
+        <div id="readingsTable"></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ REGULATOR -->
+    <section id="tab-regulator" class="tab hidden">
+      <p class="role-note" data-role="regulator">Actions need the REGULATOR role.</p>
+      <div class="grid">
+        <form class="card" id="registerProducer">
+          <h2>Register producer</h2>
+          <input name="address" placeholder="Wallet address 0x..." required>
+          <input name="name" placeholder="Farm name" required>
+          <input name="meterId" placeholder="Meter ID" required>
+          <input name="location" placeholder="Location" required>
+          <input name="capacity" type="number" min="1" placeholder="Capacity (kW)" required>
+          <button>Register producer</button>
+        </form>
+
+        <form class="card" id="registerBuyer">
+          <h2>Register buyer</h2>
+          <input name="address" placeholder="Wallet address 0x..." required>
+          <input name="name" placeholder="Company name" required>
+          <button>Register buyer</button>
+          <h2 class="spaced">Remove buyer</h2>
+          <input name="removeAddress" placeholder="Buyer address 0x...">
+          <input name="removeReason" placeholder="Reason">
+          <button type="button" id="removeBuyerBtn" class="secondary">Remove buyer</button>
+        </form>
+
+        <form class="card" id="suspendProducer">
+          <h2>Suspend / reinstate producer</h2>
+          <input name="address" placeholder="Producer address 0x..." required>
+          <input name="reason" placeholder="Reason (for suspension)">
+          <div class="row">
+            <button>Suspend</button>
+            <button type="button" id="reinstateBtn" class="secondary">Reinstate</button>
+          </div>
+        </form>
+
+        <form class="card" id="setChecker">
+          <h2>Data Checker account</h2>
+          <p class="muted">Current: <span id="currentChecker" class="mono">–</span></p>
+          <input name="address" placeholder="New Data Checker 0x..." required>
+          <button>Set Data Checker</button>
+          <h2 class="spaced">Emergency stop</h2>
+          <p class="muted">Contract is <strong id="pausedState">–</strong></p>
+          <div class="row">
+            <button type="button" id="pauseBtn" class="danger">Pause</button>
+            <button type="button" id="unpauseBtn" class="secondary">Unpause</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Flagged readings awaiting review</h2>
+        <div id="flaggedTable"></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ PRODUCER -->
+    <section id="tab-producer" class="tab hidden">
+      <p class="role-note" data-role="producer">Actions need an ACTIVE PRODUCER account.</p>
+      <div class="grid">
+        <form class="card" id="submitFile">
+          <h2>Submit a reading from a data file</h2>
+          <p class="muted">Choose a submission JSON (format in <span class="mono">data-checker/checker.py</span>).
+            The page computes the keccak256 fingerprint exactly like the Data Checker.</p>
+          <input name="file" type="file" accept=".json,application/json" required>
+          <div id="filePreview" class="muted"></div>
+          <button>Submit reading</button>
+        </form>
+
+        <form class="card" id="submitManual">
+          <h2>Submit a reading manually</h2>
+          <label>Period start <input name="start" type="datetime-local" required></label>
+          <label>Period end <input name="end" type="datetime-local" required></label>
+          <input name="energy" type="number" min="1" placeholder="Energy (kWh)" required>
+          <input name="raw" placeholder="Raw data reference (hashed on chain)" required>
+          <button>Submit reading</button>
+          <p class="muted">Without a submission file the Data Checker cannot verify the data and will flag it.</p>
+        </form>
+      </div>
+      <div class="card">
+        <h2>My readings</h2>
+        <div id="myReadings"></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ CHECKER -->
+    <section id="tab-checker" class="tab hidden">
+      <p class="role-note" data-role="checker">Normally the Python oracle (<span class="mono">npm run oracle</span>) does this automatically. Manual decisions need the CHECKER account.</p>
+      <div class="card">
+        <h2>Pending readings</h2>
+        <div id="pendingTable"></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ OWNER -->
+    <section id="tab-owner" class="tab hidden">
+      <p class="role-note">Producers own their certificates first; buyers receive them by transfer.</p>
+      <div class="card">
+        <h2>Certificates owned by this account</h2>
+        <div id="ownedTable"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="log" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -7,7 +7,8 @@ pragma solidity ^0.8.24;
  *
  * Roles in the system:
  *   - REGULATOR : the energy authority. Adds, suspends and reinstates members,
- *                 and reviews readings flagged by the Data Checker.
+ *                 removes buyers, sets the Data Checker, and reviews readings
+ *                 flagged by the Data Checker.
  *   - PRODUCER  : a registered solar or wind farm. Can submit generation readings
  *                 for its own farm only.
  *   - BUYER     : a company that buys and retires (uses) certificates.
@@ -17,6 +18,10 @@ pragma solidity ^0.8.24;
  * Joining the system: a farm or company applies off chain, the regulator verifies
  * its documents (licence, meter ID), and then calls registerProducer or registerBuyer.
  * Nobody can give themselves a role.
+ *
+ * Separation of duties: an address can hold at most ONE of PRODUCER, BUYER or
+ * CHECKER, and a regulator can hold none of them. This stops, for example,
+ * a farm from approving its own readings.
  */
 interface IRoleRegistry {
     // ------------------------------------------------------------------
@@ -41,11 +46,40 @@ interface IRoleRegistry {
     }
 
     // ------------------------------------------------------------------
+    // Errors (custom errors are cheaper than revert strings and easy to test)
+    // ------------------------------------------------------------------
+
+    /// @notice An address argument was the zero address.
+    error ZeroAddress();
+    /// @notice A required text field (named in `field`) was empty.
+    error EmptyField(string field);
+    /// @notice Installed capacity must be greater than zero.
+    error InvalidCapacity();
+    /// @notice The producer address is already registered.
+    error ProducerAlreadyRegistered(address producer);
+    /// @notice The buyer address is already registered.
+    error BuyerAlreadyRegistered(address buyer);
+    /// @notice The address is not a registered buyer.
+    error NotABuyer(address account);
+    /// @notice The producer is not in the Active state.
+    error ProducerNotActive(address producer);
+    /// @notice The producer is not in the Suspended state.
+    error ProducerNotSuspended(address producer);
+    /// @notice The address already holds a conflicting role (separation of duties).
+    error RoleConflict(address account);
+    /// @notice The given account is already the Data Checker.
+    error AlreadyDataChecker(address account);
+    /// @notice Producer, buyer and checker roles must be managed through the
+    ///         dedicated functions, not the generic AccessControl grant/revoke.
+    error UseDedicatedFunction(bytes32 role);
+
+    // ------------------------------------------------------------------
     // Events (form the public audit trail of membership changes)
     // ------------------------------------------------------------------
 
     event ProducerRegistered(address indexed producer, string name, string meterId, uint256 capacityKW);
     event BuyerRegistered(address indexed buyer, string name);
+    event BuyerRemoved(address indexed buyer, string reason);
     event ProducerSuspended(address indexed producer, string reason);
     event ProducerReinstated(address indexed producer);
     event DataCheckerUpdated(address indexed oldChecker, address indexed newChecker);
@@ -55,7 +89,8 @@ interface IRoleRegistry {
     // ------------------------------------------------------------------
 
     /// @notice Registers a verified farm as a producer.
-    /// @dev Only REGULATOR. Reverts if the address is already registered.
+    /// @dev Only REGULATOR. Reverts if the address is already registered,
+    ///      holds another role, or any field is empty.
     function registerProducer(
         address producer,
         string calldata name,
@@ -67,6 +102,11 @@ interface IRoleRegistry {
     /// @notice Registers a verified company as a buyer.
     /// @dev Only REGULATOR.
     function registerBuyer(address buyer, string calldata name) external;
+
+    /// @notice Removes a buyer, e.g. after its licence expires.
+    /// @dev Only REGULATOR. The buyer keeps (and can still retire) certificates
+    ///      it already owns, but can no longer receive new ones.
+    function removeBuyer(address buyer, string calldata reason) external;
 
     /// @notice Blocks a producer from submitting new readings, e.g. after fake data.
     /// @dev Only REGULATOR. Existing certificates are NOT deleted.
@@ -89,4 +129,5 @@ interface IRoleRegistry {
     function isBuyer(address account) external view returns (bool);
     function isDataChecker(address account) external view returns (bool);
     function getProducer(address producer) external view returns (Producer memory);
+    function getBuyerName(address buyer) external view returns (string memory);
 }
