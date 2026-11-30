@@ -4,7 +4,9 @@
 
 **Team G3:** Shri Nithya, Akash Radhakrishnan Jayasankar, Nithyashree Ravikumar, Mithun Menon, Lakshmi Chandana Koyya
 
-> **Status: Final deliverable.** Two smart contracts (role management and certificate lifecycle), an off-chain Data Checker oracle connected with Web3.py, a producer tool, a web interface for every stakeholder, 80 contract tests with 100% coverage, 38 Data Checker tests, and a detection-rate evaluation.
+> **Try it online:** the Streamlit demo (see [Section 7](#7-running-the-system)) runs the real contracts in your browser, with no wallet needed.
+>
+> **Status: Final deliverable.** Two smart contracts (role management and certificate lifecycle), an off-chain Data Checker oracle connected with Web3.py, a producer tool, a web interface for every stakeholder, 82 contract tests with 100% coverage, 38 Data Checker tests, and a detection-rate evaluation.
 
 ---
 
@@ -123,6 +125,11 @@ green-cert-registry/
 │   ├── results/evaluation.md          # Latest evaluation output
 │   ├── tests/test_checker.py          # pytest suite
 │   └── requirements.txt
+├── streamlit_app.py                   # Interactive demo app (Streamlit)
+├── app/
+│   ├── demo_chain.py                  # Private in-memory chain, demo members, plain-English errors
+│   └── contracts.json                 # Compiled contracts (npm run export:contracts)
+├── .streamlit/config.toml             # Light theme in ASU colours
 ├── frontend/
 │   ├── index.html, app.js, style.css  # Web interface for all stakeholders
 │   └── vendor/ethers.umd.min.js       # ethers v6 (bundled, works offline)
@@ -181,6 +188,7 @@ On-chain validation in `submitReading`:
 | Energy > 0 and at most 100 MWh per reading | `ZeroEnergy`, `EnergyAboveLimit` |
 | Energy ≤ capacity × hours × 105% | `ExceedsCapacity` |
 | Data hash present and never used before (by anyone) | `InvalidDataHash`, `DuplicateDataHash` |
+| Period starts after the farm's previous reading (no hour claimed twice) | `OverlappingPeriod` |
 
 Other rules: only Pending readings can be approved or flagged and only Flagged ones reviewed (`InvalidReadingStatus`); readings of a suspended producer are never approved (`ProducerNotActive`); transfers only to registered buyers and never to yourself (`ReceiverNotBuyer`, `SelfTransfer`); retired certificates are locked (`CertificateAlreadyRetired`); unknown IDs revert (`ReadingNotFound`, `CertificateNotFound`).
 
@@ -256,7 +264,36 @@ cp .env.example .env
 
 ## 7. Running the System
 
-### Quick demo (no setup beyond `npm install`)
+### Interactive demo app (Streamlit, easiest way to try everything)
+
+`streamlit_app.py` runs the real compiled contracts on a private in-memory blockchain for each visitor
+(eth-tester + py-evm), with demo members already registered and the real Data Checker rules. Nobody
+needs MetaMask, keys or test ETH, and one visitor cannot affect another.
+
+| Page | What you can do |
+|---|---|
+| **Guided demo** | Six one-click steps: farm reports energy → Data Checker approves → farm sells → company retires → cheating attempts are stopped → regulator rejects the fake reading |
+| **Try it yourself** | Act as any stakeholder (regulator, two farms, Data Checker, two companies, an unregistered farm) and do anything that role may do, including submitting fake data |
+| **Registry** | Public record: every certificate with its history, every reading, every member |
+| **How it works** | The problem, the roles, and what is checked on chain and off chain |
+
+Every blocked action is explained in plain English, with the smart contract's error underneath.
+
+**Run locally**
+```bash
+data-checker/venv/bin/pip install -r requirements.txt
+npm run app
+```
+
+**Host it for free on Streamlit Community Cloud**
+1. Push the repository to GitHub (it must include `app/contracts.json`, `.streamlit/config.toml` and `requirements.txt`).
+2. Go to <https://share.streamlit.io>, sign in with GitHub, click **Create app**.
+3. Repository `Nithya162/green-cert-registry`, branch `main`, main file `streamlit_app.py`.
+4. Under **Advanced settings** choose Python **3.12**, then **Deploy**.
+
+After changing a contract, run `npm run export:contracts` so the app uses the new bytecode.
+
+### Quick terminal demo (no setup beyond `npm install`)
 
 ```bash
 npm run demo
@@ -325,37 +362,19 @@ Failed actions show the contract's error name (e.g. `ReceiverNotBuyer(0x…)`).
    ```
 5. Serve the frontend (`npm run frontend`), connect MetaMask on Sepolia as the regulator and register members from the *Regulator* tab.
 
-### Public explorer on Streamlit Community Cloud
-
-`streamlit_app.py` is a read-only explorer anyone can open without a wallet: readings, certificates,
-each certificate's history, and members. It never holds a private key.
-
-1. Deploy the contracts to Sepolia (steps above). This writes `deployments/sepolia.json`.
-2. Commit and push that file, so the app can find the contract addresses:
-   ```bash
-   git add deployments/sepolia.json && git commit -m "Sepolia deployment" && git push
-   ```
-3. Go to <https://share.streamlit.io>, sign in with GitHub, click **Create app**, choose this
-   repository, branch `main`, main file `streamlit_app.py`, then **Deploy**.
-4. Optional, under **Advanced settings → Secrets**: `RPC_URL = "<your Sepolia RPC URL>"`.
-   Without it the app uses a free public Sepolia node.
-
-Run it locally with `data-checker/venv/bin/streamlit run streamlit_app.py` (it uses
-`deployments/localhost.json` when there is no Sepolia deployment).
-
 ---
 
 ## 9. Testing and Evaluation
 
 ```bash
-npm test               # 80 contract tests
+npm test               # 82 contract tests
 npm run coverage       # coverage report
 npm run test:gas       # gas per function
 npm run test:python    # 38 Data Checker tests
 data-checker/venv/bin/python data-checker/evaluate.py   # detection rate
 ```
 
-### Contract tests: 80 passing, 100% coverage
+### Contract tests: 82 passing, 100% coverage
 
 | File | % Statements | % Branches | % Functions | % Lines |
 |---|---|---|---|---|

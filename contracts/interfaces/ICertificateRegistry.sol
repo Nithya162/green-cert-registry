@@ -81,6 +81,9 @@ interface ICertificateRegistry {
     error ExceedsCapacity(uint256 energyKWh, uint256 maxPossibleKWh);
     error InvalidDataHash();
     error DuplicateDataHash(bytes32 dataHash);
+    /// @notice The period overlaps (or comes before) the producer's previous reading.
+    ///         Stops the same hours being claimed twice with different data.
+    error OverlappingPeriod(uint256 periodStart, uint256 lastPeriodEnd);
     error ReadingNotFound(uint256 readingId);
     /// @notice The reading is not in the status the action needs.
     error InvalidReadingStatus(uint256 readingId, ReadingStatus current);
@@ -111,7 +114,9 @@ interface ICertificateRegistry {
     /// @notice Submits a generation reading for validation.
     /// @dev Only an ACTIVE PRODUCER, and only for itself. Reverts if the period is
     ///      invalid or in the future, the energy is zero or physically impossible
-    ///      for the farm's capacity, or the same dataHash was already submitted.
+    ///      for the farm's capacity, the same dataHash was already submitted, or
+    ///      the period overlaps the producer's previous reading (readings must
+    ///      be submitted in time order).
     /// @return readingId ID of the new reading.
     function submitReading(
         uint256 periodStart,
@@ -172,4 +177,5 @@ interface ICertificateRegistry {
     function totalCertificates() external view returns (uint256);
     function totalReadings() external view returns (uint256);
     function isDataHashUsed(bytes32 dataHash) external view returns (bool);
+    function getLastPeriodEnd(address producer) external view returns (uint256);
 }

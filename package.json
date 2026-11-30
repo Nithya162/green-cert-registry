@@ -14,7 +14,9 @@
     "demo": "hardhat run scripts/demo.js",
     "checker": "data-checker/venv/bin/python data-checker/checker.py",
     "oracle": "data-checker/venv/bin/python data-checker/oracle.py",
-    "frontend": "python3 -m http.server 8080 --directory frontend"
+    "frontend": "python3 -m http.server 8080 --directory frontend",
+    "export:contracts": "hardhat run scripts/export-contracts.js",
+    "app": "data-checker/venv/bin/streamlit run streamlit_app.py"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",
