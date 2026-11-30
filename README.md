@@ -241,6 +241,9 @@ npm install
 npx hardhat compile
 
 # 3. Data Checker environment (the npm scripts expect it at data-checker/venv)
+#    Run this once. If it already exists, delete it first (rm -rf data-checker/venv):
+#    creating it twice, or with conda's "(base)" active, mixes two Pythons and breaks it.
+conda deactivate 2>/dev/null   # only if you use Anaconda
 python3 -m venv data-checker/venv
 data-checker/venv/bin/pip install -r data-checker/requirements.txt
 # Windows: data-checker\venv\Scripts\pip install -r data-checker\requirements.txt
