@@ -1,12 +1,54 @@
-# Green Energy Certificates on Blockchain
+# Green Certificate Registry
 
-**CSE 540: Engineering Blockchain Applications | Project 3 (Open Innovation)**
+**Renewable energy certificates on a blockchain: one owner, one permanent history, checked data.**
 
-**Team G3:** Shri Nithya, Akash Radhakrishnan Jayasankar, Nithyashree Ravikumar, Mithun Menon, Lakshmi Chandana Koyya
+CSE 540: Engineering Blockchain Applications · Project 3 (Open Innovation) · Team G3
+Shri Nithya, Akash Radhakrishnan Jayasankar, Nithyashree Ravikumar, Mithun Menon, Lakshmi Chandana Koyya
 
-> **Try it online:** the Streamlit demo (see [Section 7](#7-running-the-system)) runs the real contracts in your browser, with no wallet needed.
->
-> **Status: Final deliverable.** Two smart contracts (role management and certificate lifecycle), an off-chain Data Checker oracle connected with Web3.py, a producer tool, a web interface for every stakeholder, 82 contract tests with 100% coverage, 38 Data Checker tests, and a detection-rate evaluation.
+### ▶ [Open the live demo](https://green-cert-registry.streamlit.app)
+
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://green-cert-registry.streamlit.app)
+
+No installation, wallet or sign-up needed. Each visitor gets a private blockchain running the project's
+real smart contracts, so you can click anything without breaking it for others.
+
+---
+
+## What is this, in one minute?
+
+When a solar farm produces **1 MWh** of clean electricity it can receive one **Renewable Energy Certificate**.
+Companies buy and "retire" (use) these certificates to prove they used clean energy. Two things go wrong today:
+
+- **The same certificate is counted twice**, because registries are separate.
+- **Fake meter data** creates certificates for energy that was never produced.
+
+This project fixes both:
+
+| Step | What happens | Why it can be trusted |
+|---|---|---|
+| 1. A farm reports its energy | Hourly meter data is submitted; its **fingerprint** (hash) is stored on the blockchain | Editing the data later would change the fingerprint |
+| 2. A checker verifies it | An independent **Data Checker** compares the data with sunlight and the farm's capacity | Impossible values (power at night, more than the panels can make) are flagged |
+| 3. Certificates are issued | One certificate per 1,000 kWh, owned by the farm | Only verified data creates certificates |
+| 4. Certificates are sold and used | Sold only to registered companies, then retired **once** | A retired certificate is locked forever: no double counting |
+
+## How to use the demo
+
+| Tab | What to do | Time |
+|---|---|---|
+| **Guided demo** | Click six buttons in order and read what happens: report → verify → sell → retire → cheating stopped → regulator decides | 2 min |
+| **Process your own data** | Register your own farm, type or upload 24 hours of energy and sunlight (today's date is filled in), and watch every stage: fingerprint → smart contract checks → hour-by-hour Data Checker → certificates | 3 min |
+| **Try it yourself** | Pick a role (farm, company, Data Checker, regulator, or an outsider) and follow the **Things to try** list. Today's date is the default for new readings | free |
+| **Registry** | The public record: every certificate with its full history, every reading, every member | |
+
+Blocked actions are explained in plain English, with the smart contract's error underneath. The sidebar shows the
+technical details: chain ID, block number, contract addresses, accounts and the last transaction's gas.
+
+> **Note on dates:** the blockchain refuses readings for time that has not happened yet, so a reading for *today*
+> covers the hours finished so far (UTC). Each farm reports each period once, in time order.
+
+**Status: final deliverable.** Two smart contracts, an off-chain Data Checker oracle (Web3.py), a producer tool,
+a web interface with MetaMask, the Streamlit demo, 82 contract tests with 100% coverage, 38 Data Checker tests,
+and a detection-rate evaluation.
 
 ---
 
@@ -18,7 +60,7 @@
 4. [Data Checker (off-chain oracle)](#4-data-checker-off-chain-oracle)
 5. [Dependencies](#5-dependencies)
 6. [Setup](#6-setup)
-7. [Running the system](#7-running-the-system)
+7. [Running the system](#7-running-the-system) (Streamlit app, terminal demo, full local system)
 8. [Deploying to Sepolia](#8-deploying-to-sepolia)
 9. [Testing and evaluation](#9-testing-and-evaluation)
 10. [Design decisions and limitations](#10-design-decisions-and-limitations)
@@ -290,7 +332,9 @@ npm run app
 1. Push the repository to GitHub (it must include `app/contracts.json`, `.streamlit/config.toml` and `requirements.txt`).
 2. Go to <https://share.streamlit.io>, sign in with GitHub, click **Create app**.
 3. Repository `Nithya162/green-cert-registry`, branch `main`, main file `streamlit_app.py`.
-4. Under **Advanced settings** choose Python **3.12**, then **Deploy**.
+4. Set **App URL** to `green-cert-registry` so the link at the top of this README works
+   (`https://green-cert-registry.streamlit.app`).
+5. Under **Advanced settings** choose Python **3.12**, then **Deploy**.
 
 After changing a contract, run `npm run export:contracts` so the app uses the new bytecode.
 

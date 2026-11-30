@@ -68,6 +68,15 @@ st.markdown(f"""
   .gc-timeline div {{ margin-bottom: 8px; }}
   .gc-timeline b {{ color: {MAROON}; }}
   button[data-baseweb="tab"] p {{ font-size: 1rem; font-weight: 600; }}
+  .gc-flow {{ display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin: 0 0 12px; }}
+  .gc-flow-step {{ flex:1 1 220px; display:flex; gap:10px; align-items:flex-start; background:{MAROON_TINT};
+    border:1px solid {MAROON_LIGHT}; border-radius:10px; padding:10px 12px; }}
+  .gc-flow-step span {{ flex:none; width:24px; height:24px; border-radius:50%; background:{MAROON}; color:#fff;
+    display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:.8rem; }}
+  .gc-flow-step b {{ display:block; font-size:.92rem; }}
+  .gc-flow-step small {{ color:#666; }}
+  .gc-flow-arrow {{ align-self:center; color:{MAROON}; font-weight:700; }}
+  @media (max-width: 700px) {{ .gc-flow-arrow {{ display:none; }} }}
   .gc-kv {{ background:#FFFFFF; border:1px solid {MAROON_LIGHT}; border-radius:10px; padding:10px 12px;
     margin-bottom:12px; font-size:.84rem; }}
   .gc-kv-title {{ color:{MAROON}; font-weight:700; font-size:.78rem; letter-spacing:.06em;
@@ -169,6 +178,8 @@ def show_checker_results(results: list):
 
 c = chain()
 tour = st.session_state.tour
+TODAY_DATE = datetime.now(timezone.utc).date()
+TODAY = TODAY_DATE.isoformat()
 
 # ----------------------------------------------------------------------
 # Header and key numbers
@@ -182,6 +193,20 @@ st.markdown("""
   and meter data is checked before any certificate is created.</p>
   <div class="gc-gold"></div>
 </div>
+""", unsafe_allow_html=True)
+
+st.markdown("""
+<div class="gc-flow">
+  <div class="gc-flow-step"><span>1</span><div><b>A solar farm reports its energy</b>
+    <small>Hourly meter data; only its fingerprint goes on the blockchain</small></div></div>
+  <div class="gc-flow-arrow">→</div>
+  <div class="gc-flow-step"><span>2</span><div><b>An independent checker verifies it</b>
+    <small>Sunlight, capacity and consistency checks catch fake data</small></div></div>
+  <div class="gc-flow-arrow">→</div>
+  <div class="gc-flow-step"><span>3</span><div><b>Certificates are issued, sold and used once</b>
+    <small>1 per MWh; a used certificate is locked forever</small></div></div>
+</div>
+<p class="gc-muted" style="margin:-4px 0 14px">New here? Start with the <b>Guided demo</b>, then try your own data.</p>
 """, unsafe_allow_html=True)
 
 s = c.stats()
@@ -269,12 +294,31 @@ with tab_tour:
     st.markdown("#### Follow the life of one certificate in six steps")
     st.caption("Each button performs a real blockchain transaction. Read the explanation, click, and see what happens.")
 
-    if step(1, "A solar farm reports its energy", "Sunny Farm",
-            "Sunny Farm sends one day of hourly meter readings. Only a fingerprint (hash) of the raw data is "
+    def free_day(name: str):
+        """A day this farm can still report (a sample day, else today), or None."""
+        if c.producer_status(name) != "Active":
+            return None
+        today_start = int(datetime.combine(TODAY_DATE, datetime.min.time(), timezone.utc).timestamp())
+        return c.next_free_day(name) or (TODAY if c.last_period_end(name) <= today_start else None)
+
+    def tour_farm() -> tuple[str, str]:
+        """Farm and day for the tour: the first farm that can still report a day."""
+        if "farm" in tour:
+            return tour["farm"], tour["day"]
+        for name in ("Sunny Farm", "Windy Farm", *c.custom_farms):
+            if free_day(name):
+                return name, free_day(name)
+        return "Sunny Farm", TODAY
+
+    farm_t, _ = tour_farm()
+    if step(1, "A solar farm reports its energy", farm_t,
+            f"{farm_t} sends one day of hourly meter readings. Only a fingerprint (hash) of the raw data is "
             "stored on the blockchain, so the data can never be secretly edited later.",
             tour.get(1, False), True, "Submit meter data", "t1"):
-        day = c.next_free_day("Sunny Farm")
-        outcome = c.submit_reading("Sunny Farm", day, None) if day else Outcome(False, "No sample days left.")
+        farm_t, day = tour_farm()
+        outcome = c.submit_reading(farm_t, day, None)
+        if outcome.ok:
+            tour["farm"], tour["day"] = farm_t, day
         tour[1] = outcome.ok
         flash("t1", outcome)
 
@@ -286,18 +330,18 @@ with tab_tour:
         tour[2] = True
         flash("t2", results)
 
-    if step(3, "The farm sells a certificate", "Sunny Farm → Company X",
+    if step(3, "The farm sells a certificate", f"{farm_t} → Company X",
             "Certificates can only be sold to buyers the regulator has registered. Ownership moves on the "
             "blockchain and the sale becomes part of the certificate's history.",
             tour.get(3, False), tour.get(2, False), "Sell to Company X", "t3"):
-        mine = [x for x in c.certificates_of("Sunny Farm") if x["status"] == "Active"]
+        mine = [x for x in c.certificates_of(farm_t) if x["status"] == "Active"]
         if mine:
             cert_id = mine[-1]["id"]
-            outcome = c.act("Sunny Farm", c.certs.functions.transferCertificate(cert_id, c.address["Company X"]),
+            outcome = c.act(farm_t, c.certs.functions.transferCertificate(cert_id, c.address["Company X"]),
                             f"Certificate #{cert_id} now belongs to Company X.")
             tour["cert"], tour[3] = cert_id, outcome.ok
         else:
-            outcome = Outcome(False, "Sunny Farm has no certificates to sell.")
+            outcome = Outcome(False, f"{farm_t} has no certificates to sell.")
         flash("t3", outcome)
 
     cert_id = tour.get("cert")
@@ -310,13 +354,19 @@ with tab_tour:
         tour[4] = outcome.ok
         flash("t4", outcome)
 
-    if step(5, "Someone tries to cheat", "Company X, Sunny Farm",
-            "Company X tries to claim the same certificate a second time, and Sunny Farm submits fake data "
+    if step(5, "Someone tries to cheat", "Company X, another farm",
+            "Company X tries to claim the same certificate a second time, and another farm submits fake data "
             "(power at 2 am, when there is no sunlight). Watch both get stopped.",
             tour.get(5, False), tour.get(4, False), "Attempt both", "t5"):
         double = c.act("Company X", c.certs.functions.retireCertificate(cert_id, "Claiming it again"), "")
-        day = c.next_free_day("Sunny Farm")
-        fake = c.submit_reading("Sunny Farm", day, "night") if day else Outcome(False, "No sample days left.")
+        # The fake goes to another farm (the tour farm has already reported its day)
+        candidates = [n for n in ("Windy Farm", "Sunny Farm", *c.custom_farms) if n != farm_t] + [farm_t]
+        fake = Outcome(False, "Every farm has already reported today. Restart the demo to try again.")
+        for other in candidates:
+            if free_day(other):
+                fake = c.submit_reading(other, free_day(other), "night")
+                if fake.ok:
+                    break
         results = c.run_data_checker()
         tour[5] = True
         flash("t5", (double, fake, results))
@@ -422,8 +472,8 @@ def show_pipeline(result: dict):
             lambda v: "color:#1E6B40;font-weight:600" if v.startswith("✓") else
             ("color:#8C1D40;font-weight:600" if v.startswith("✗") else "color:#888"), subset=["Result"]),
             hide_index=True, width="stretch")
-        st.caption(f"Capacity limit for this farm: {result['capacity']:,} kW × 24 h × 105% = "
-                   f"{result['max_possible']:,} kWh per day.")
+        st.caption(f"Capacity limit for this reading: {result['capacity']:,} kW × {result['hours_used']} h × 105% = "
+                   f"{result['max_possible']:,} kWh.")
         if submit.ok:
             st.success(submit.message)
             st.caption(submit.tx_line)
@@ -495,15 +545,15 @@ with tab_own:
         st.caption("Last reported day: " + (fmt_day(last_end - 86400) if last_end else "none yet"))
 
         st.markdown("##### 2 · Day")
-        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).date()
-        # Next free day after the farm's last reading; a new farm starts a week back
-        next_day = (datetime.fromtimestamp(last_end, tz=timezone.utc).date() if last_end
-                    else yesterday - timedelta(days=6))
-        if next_day > yesterday:
-            st.info(f"{farm} has already reported every day up to yesterday. Register a new farm to "
-                    "submit more, or pick an earlier day to see the overlap check.")
-        day = st.date_input("Day of the reading", value=min(next_day, yesterday), min_value=date(2025, 1, 1),
-                            max_value=yesterday, help="Must be a finished day after the farm's last reading.")
+        if last_end > int(datetime.combine(TODAY_DATE, datetime.min.time(), timezone.utc).timestamp()):
+            st.info(f"{farm} has already reported today. Register a new farm to submit again, "
+                    "or submit anyway to see the overlap check.")
+        day = st.date_input("Day of the reading", value=TODAY_DATE, min_value=date(2025, 1, 1),
+                            max_value=TODAY_DATE, format="DD/MM/YYYY",
+                            help="Defaults to today. Each farm reports each day once, in time order.")
+        hours_done = c.completed_hours(day.isoformat())
+        if day == TODAY_DATE:
+            st.caption(f"Today only hours 00:00–{hours_done:02d}:00 UTC have finished; later rows are ignored.")
 
         st.markdown("##### 4 · Claim")
         custom_claim = st.checkbox("Claim a custom amount",
@@ -531,7 +581,7 @@ with tab_own:
             })
         energy = pd.to_numeric(table["Energy (kWh)"], errors="coerce").fillna(0.0)
         sun = pd.to_numeric(table["Sunlight (kW/m²)"], errors="coerce").fillna(0.0)
-        metered = int(round(energy.sum() * 1000)) // 1000
+        metered = int(round(energy.iloc[:hours_done].sum() * 1000)) // 1000
         st.caption(f"Metered total **{metered:,} kWh** → about **{metered // 1000}** certificate(s). "
                    "Try 100 kWh at 02:00, or double the midday values, to see the checks react.")
         st.download_button("Download as CSV template", table.to_csv(index=False).encode(),
@@ -570,6 +620,23 @@ ROLE_HELP = {
     "Shady Farm": "Not registered. Try anything: the smart contracts will refuse.",
 }
 
+
+THINGS_TO_TRY = {
+    "Producer": ["Submit today's honest data, then act as **Data Checker** and run it",
+                 "Choose a fake (e.g. *power at night*) and watch it get flagged",
+                 "Submit the same day twice: the second is refused",
+                 "Sell a certificate to **Company X**, then try **Shady Farm** (refused)"],
+    "Buyer": ["Retire a certificate you own with a claim note",
+              "Try to retire it again: it is locked forever",
+              "Resell an active certificate to the other company"],
+    "Data Checker": ["Run the checker on pending readings and read the reasons",
+                     "Submit a fake as a farm first to see a flag"],
+    "Regulator": ["Reject or approve a flagged reading",
+                  "Suspend **Sunny Farm**, then try submitting as Sunny Farm",
+                  "Pause the registry, then try selling a certificate"],
+    "Not registered": ["Try to submit a reading", "Try to approve a reading", "Try to register yourself"],
+}
+
 with tab_try:
     left, right = st.columns([1, 2.2], gap="large")
     with left:
@@ -577,6 +644,9 @@ with tab_try:
         actor = st.selectbox("Act as", actors, index=1)
         st.markdown(f"**Role:** {c.role_of[actor]}")
         st.caption(ROLE_HELP.get(actor, "A farm you registered under “Process your own data”."))
+        with st.container(border=True):
+            st.markdown("**Things to try**")
+            st.markdown("\n".join(f"- {t}" for t in THINGS_TO_TRY[c.role_of[actor]]))
         if c.role_of[actor] == "Producer":
             st.markdown(f"**Status:** {c.producer_status(actor)}")
             pending = c.certs.functions.getPendingEnergyKWh(c.address[actor]).call()
@@ -619,16 +689,18 @@ with tab_try:
         if role == "Producer" or actor == "Shady Farm":
             st.markdown("##### Submit a meter reading")
             with st.form(f"submit_{actor}", border=True):
-                days = sorted(SAMPLE_DAYS)
-                default = c.next_free_day(actor) if actor != "Shady Farm" else days[0]
                 cols = st.columns(2)
-                day = cols[0].selectbox("Day of data", days, index=days.index(default) if default else 0,
-                                        format_func=lambda d: fmt_day(pd.Timestamp(d).timestamp()),
-                                        help="Readings must be in time order: a day already reported is refused.")
+                day = cols[0].date_input("Day of the reading", value=TODAY_DATE, min_value=date(2025, 1, 1),
+                                         max_value=TODAY_DATE, format="DD/MM/YYYY",
+                                         help="Defaults to today. Each farm reports each day once, in time order.")
                 kind = cols[1].selectbox("Data to send", list(FAKE_TYPES),
                                          help="Choose a fake to see how the Data Checker catches it.")
+                hours_done = c.completed_hours(day.isoformat())
+                if day == TODAY_DATE:
+                    st.caption(f"Today's reading covers the hours finished so far: 00:00–{hours_done:02d}:00 UTC. "
+                               "The blockchain refuses readings for time that has not happened yet.")
                 if st.form_submit_button("Submit reading", type="primary"):
-                    flash("submit", c.submit_reading(actor, day, FAKE_TYPES[kind]))
+                    flash("submit", c.submit_reading(actor, day.isoformat(), FAKE_TYPES[kind]))
             show_flash("submit")
             if actor != "Shady Farm":
                 mine = [r for r in c.readings() if r["producer"].lower() == c.address[actor].lower()]

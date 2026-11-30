@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -214,27 +215,53 @@ class DemoChain:
         return self.name_of.get(address.lower(), f"{address[:6]}…{address[-4:]}")
 
     # ------------------------------------------------------------------ actions
+    @staticmethod
+    def completed_hours(day: str) -> int:
+        """Hours of `day` (UTC) that have finished. 24 for past days, fewer for today.
+        The contract refuses periods that end in the future, so today only covers finished hours."""
+        start = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
+        return max(0, min(24, (int(time.time()) - start) // 3600))
+
+    @staticmethod
+    def profile_for(day: str) -> str:
+        """Picks one of the 14 sample days as the generation profile for any date."""
+        days = sorted(SAMPLE_DAYS)
+        return day if day in SAMPLE_DAYS else days[datetime.fromisoformat(day).toordinal() % len(days)]
+
     def submit_reading(self, producer: str, day: str, fake: Optional[str]) -> Outcome:
-        """Builds a day's submission from the sample data (optionally faked) and submits it."""
-        rows = SAMPLE_DAYS[day]
+        """Builds a reading for `day` from a sample generation profile (optionally faked) and submits it."""
+        hours = self.completed_hours(day)
+        if hours == 0:
+            return Outcome(False, "No hour of this day has finished yet, so there is nothing to report. "
+                                  "Choose an earlier day.")
         address = self.address[producer]
+        profile = SAMPLE_DAYS[self.profile_for(day)][:hours]
+        rows = [Reading(address, f"{day}T{r.hour:02d}:00", r.energy_kwh, r.irradiance) for r in profile]
+        night_hour = 2 if hours > 2 else 0
+        sunny = [r.hour for r in rows if r.irradiance > 0.2]
+        spike_hour = 12 if hours > 12 else (sunny[-1] if sunny else rows[-1].hour)
         if fake == "night":
-            rows = [Reading(address, r.timestamp, 80.0, 0.0) if r.hour == 2 else r for r in rows]
+            rows = [Reading(address, r.timestamp, 80.0, 0.0) if r.hour == night_hour else r for r in rows]
         elif fake == "double":
             rows = [Reading(address, r.timestamp, r.energy_kwh * 2, r.irradiance) for r in rows]
         elif fake == "spike":
-            rows = [Reading(address, r.timestamp, r.energy_kwh * 4 + 100, r.irradiance) if r.hour == 12 else r
-                    for r in rows]
+            rows = [Reading(address, r.timestamp, r.energy_kwh * 4 + 100, r.irradiance) if r.hour == spike_hour
+                    else r for r in rows]
         start = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
-        submission = build_submission(address, rows, start, start + DAY)
+        end = start + hours * 3600
+        submission = build_submission(address, rows, start, end)
         data_hash = hash_submission(submission)
         energy = submission_total_kwh(submission) + (500 if fake == "overclaim" else 0)
+        if energy == 0:
+            return Outcome(False, f"The farm produced no energy between 00:00 and {hours:02d}:00 UTC (no sunlight "
+                                  "yet), so there is nothing to report. Choose an earlier day.")
 
-        outcome = self.send(producer, self.certs.functions.submitReading(start, start + DAY, energy, data_hash))
+        outcome = self.send(producer, self.certs.functions.submitReading(start, end, energy, data_hash))
         if outcome.ok:
             self.submissions[data_hash] = submission
             reading_id = self.certs.functions.totalReadings().call()
-            outcome.message = (f"Reading #{reading_id} submitted: {energy:,} kWh for {fmt_day(start)}. "
+            span = "full day" if hours == 24 else f"00:00–{hours:02d}:00 UTC so far"
+            outcome.message = (f"Reading #{reading_id} submitted: {energy:,} kWh for {fmt_day(start)} ({span}). "
                                f"It now waits for the Data Checker.")
         return outcome
 
@@ -318,19 +345,24 @@ class DemoChain:
         Returns everything needed to show each stage.
         """
         address = self.address[producer]
-        rows = [Reading(address, f"{day}T{h:02d}:00", float(kwh), float(sun)) for h, kwh, sun in hours]
+        used = self.completed_hours(day)          # today: only finished hours
+        rows = [Reading(address, f"{day}T{h:02d}:00", float(kwh), float(sun)) for h, kwh, sun in hours if h < used]
         start = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
-        submission = build_submission(address, rows, start, start + DAY)
+        end = start + used * 3600
+        submission = build_submission(address, rows, start, end)
         metered = submission_total_kwh(submission)
         claimed = metered if claimed_kwh is None else int(claimed_kwh)
         capacity = self.capacity(producer)
         result = {
             "canonical": canonical_text(submission), "hash": hash_submission(submission),
             "metered": metered, "claimed": claimed, "start": start, "capacity": capacity,
-            "max_possible": int(capacity * 24 * CAPACITY_MARGIN),
-            "last_end": self.last_period_end(producer), "submit": None, "check": None,
+            "max_possible": int(capacity * used * CAPACITY_MARGIN),
+            "last_end": self.last_period_end(producer), "submit": None, "check": None, "hours_used": used,
         }
-        submit = self.send(producer, self.certs.functions.submitReading(start, start + DAY, claimed, result["hash"]),
+        if used == 0:
+            result["submit"] = Outcome(False, "No hour of this day has finished yet. Choose an earlier day.")
+            return result
+        submit = self.send(producer, self.certs.functions.submitReading(start, end, claimed, result["hash"]),
                            f"Accepted by the smart contract as reading #"
                            f"{self.certs.functions.totalReadings().call() + 1}.")
         result["submit"] = submit
