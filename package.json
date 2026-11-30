@@ -1,15 +1,20 @@
 {
   "name": "green-cert-registry",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Blockchain-based green energy certificates with data validation (CSE 540 Project 3)",
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
+    "test:gas": "REPORT_GAS=true hardhat test",
+    "coverage": "hardhat coverage",
+    "test:python": "data-checker/venv/bin/python -m pytest data-checker/tests -v",
     "node": "hardhat node",
     "deploy:local": "hardhat run scripts/deploy.js --network localhost",
     "deploy:sepolia": "hardhat run scripts/deploy.js --network sepolia",
     "demo": "hardhat run scripts/demo.js",
-    "checker": "python data-checker/checker.py"
+    "checker": "data-checker/venv/bin/python data-checker/checker.py",
+    "oracle": "data-checker/venv/bin/python data-checker/oracle.py",
+    "frontend": "python3 -m http.server 8080 --directory frontend"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^5.0.0",
