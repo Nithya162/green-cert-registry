@@ -40,6 +40,8 @@ async function main() {
   // Step 1: RoleRegistry (deployer becomes the regulator)
   const roles = await ethers.deployContract("RoleRegistry", [deployer.address]);
   await roles.waitForDeployment();
+  // Block where the system starts: event searches (history pages) begin here
+  const deployBlock = (await roles.deploymentTransaction().wait()).blockNumber;
   console.log(`RoleRegistry        deployed to ${await roles.getAddress()}`);
 
   // Step 2: CertificateRegistry, pointing to RoleRegistry for permission checks
@@ -72,6 +74,7 @@ async function main() {
     network: network.name,
     chainId: Number(chainId),
     deployedAt: new Date().toISOString(),
+    deployBlock,
     regulator: deployer.address,
     dataChecker: checkerAddress,
     members,

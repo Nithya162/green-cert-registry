@@ -1,0 +1,4 @@
+streamlit>=1.50
+web3>=7.0
+eth-tester[py-evm]>=0.12
+pandas>=2.0

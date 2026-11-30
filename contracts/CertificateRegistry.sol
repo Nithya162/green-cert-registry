@@ -58,6 +58,10 @@ contract CertificateRegistry is ICertificateRegistry, Pausable {
     // Raw-data hashes already submitted, blocks re-use of the same reading
     mapping(bytes32 => bool) private _usedDataHash;
 
+    // End of each producer's latest reading period. A new reading must start at
+    // or after it, so no hour can be claimed twice (even with different data).
+    mapping(address => uint256) private _lastPeriodEnd;
+
     // ------------------------------------------------------------------
     // Access modifiers (each one asks RoleRegistry)
     // ------------------------------------------------------------------
@@ -124,8 +128,13 @@ contract CertificateRegistry is ICertificateRegistry, Pausable {
         if (dataHash == bytes32(0)) revert InvalidDataHash();
         if (_usedDataHash[dataHash]) revert DuplicateDataHash(dataHash);
 
-        // Remember this fingerprint so the same data can never be submitted again
+        // --- Time order: no overlap with this producer's previous reading
+        uint256 lastEnd = _lastPeriodEnd[msg.sender];
+        if (periodStart < lastEnd) revert OverlappingPeriod(periodStart, lastEnd);
+
+        // Remember this fingerprint and period so neither can be used again
         _usedDataHash[dataHash] = true;
+        _lastPeriodEnd[msg.sender] = periodEnd;
 
         // Create the reading. It waits as Pending until the Data Checker decides.
         readingId = ++_readingCount;
@@ -283,6 +292,10 @@ contract CertificateRegistry is ICertificateRegistry, Pausable {
 
     function isDataHashUsed(bytes32 dataHash) external view override returns (bool) {
         return _usedDataHash[dataHash];
+    }
+
+    function getLastPeriodEnd(address producer) external view override returns (uint256) {
+        return _lastPeriodEnd[producer];
     }
 
     // ------------------------------------------------------------------

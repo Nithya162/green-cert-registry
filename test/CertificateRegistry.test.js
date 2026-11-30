@@ -110,6 +110,29 @@ describe("CertificateRegistry", function () {
         .to.be.revertedWithCustomError(certs, "InvalidDataHash");
     });
 
+    it("rejects a period that overlaps the producer's previous reading", async function () {
+      const { certs, producer, producer2, periodStart, periodEnd } = await loadFixture(deployFixture);
+      await certs.connect(producer).submitReading(periodStart, periodEnd, 1000, dataHash("honest"));
+      expect(await certs.getLastPeriodEnd(producer.address)).to.equal(periodEnd);
+      // Same day again with different (doctored) data: would double count the energy
+      await expect(certs.connect(producer).submitReading(periodStart, periodEnd, 1000, dataHash("doctored")))
+        .to.be.revertedWithCustomError(certs, "OverlappingPeriod").withArgs(periodStart, periodEnd);
+      // Partial overlap and going back in time are blocked too
+      await expect(certs.connect(producer).submitReading(periodEnd - 1, periodEnd + 1800, 10, dataHash("partial")))
+        .to.be.revertedWithCustomError(certs, "OverlappingPeriod");
+      // Another farm may report the same hours (it is a different meter)
+      await expect(certs.connect(producer2).submitReading(periodStart, periodEnd, 1000, dataHash("windy")))
+        .to.emit(certs, "ReadingSubmitted");
+    });
+
+    it("accepts a reading that starts exactly when the previous one ended", async function () {
+      const { certs, producer, periodEnd } = await loadFixture(deployFixture);
+      const half = periodEnd - 12 * HOUR;
+      await certs.connect(producer).submitReading(half - 12 * HOUR, half, 100, dataHash("morning"));
+      await expect(certs.connect(producer).submitReading(half, periodEnd, 100, dataHash("afternoon")))
+        .to.emit(certs, "ReadingSubmitted");
+    });
+
     it("rejects the same data hash twice, even from another producer", async function () {
       const { certs, producer, producer2, periodStart, periodEnd } = await loadFixture(deployFixture);
       const hash = dataHash("same");

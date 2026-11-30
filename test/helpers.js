@@ -47,9 +47,18 @@ async function deployFixture() {
  */
 let counter = 0;
 async function submit(certs, producer, energyKWh, { start, end, tag } = {}) {
-  const now = await time.latest();
-  const periodEnd = end ?? now - HOUR;
-  const periodStart = start ?? periodEnd - DAY;
+  let periodStart = start;
+  let periodEnd = end;
+  if (periodStart === undefined) {
+    // Next day-long period right after this producer's previous reading
+    // (readings must not overlap). Move chain time forward if that day has
+    // not finished yet.
+    const lastEnd = Number(await certs.getLastPeriodEnd(producer.address));
+    const now = await time.latest();
+    periodStart = lastEnd > 0 ? lastEnd : now - DAY - HOUR;
+    periodEnd = periodStart + DAY;
+    if (periodEnd > now) await time.increaseTo(periodEnd + HOUR);
+  }
   const hash = dataHash(tag ?? `reading-${++counter}`);
   await certs.connect(producer).submitReading(periodStart, periodEnd, energyKWh, hash);
   return await certs.totalReadings();

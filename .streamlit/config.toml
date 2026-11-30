@@ -1,0 +1,14 @@
+# Light theme in ASU colours: maroon accents on white with very light maroon panels
+[theme]
+base = "light"
+primaryColor = "#8C1D40"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#FBF4F6"
+textColor = "#2B2B2B"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
