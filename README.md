@@ -5,9 +5,9 @@
 CSE 540: Engineering Blockchain Applications · Project 3 (Open Innovation) · Team G3
 Shri Nithya, Akash Radhakrishnan Jayasankar, Nithyashree Ravikumar, Mithun Menon, Lakshmi Chandana Koyya
 
-### ▶ [Open the live demo](https://green-cert-registry.streamlit.app)
+### ▶ [Open the live demo](https://green-cert-registry-6whqkevgfvz2hm68dygzmx.streamlit.app)
 
-[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://green-cert-registry.streamlit.app)
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://green-cert-registry-6whqkevgfvz2hm68dygzmx.streamlit.app)
 
 Click the link and the app starts in your browser: no installation, wallet, keys or sign-up. Each visitor gets
 a fresh private blockchain running the project's real smart contracts, with demo farms and companies already
@@ -334,8 +334,7 @@ npm run app
 1. Push the repository to GitHub (it must include `app/contracts.json`, `.streamlit/config.toml` and `requirements.txt`).
 2. Go to <https://share.streamlit.io>, sign in with GitHub, click **Create app**.
 3. Choose this repository (`green-cert-registry`), branch `main`, main file `streamlit_app.py`.
-4. Set **App URL** to `green-cert-registry` so the link at the top of this README works
-   (`https://green-cert-registry.streamlit.app`).
+4. After it deploys, copy the app's address into the "Open the live demo" link at the top of this README.
 5. Under **Advanced settings** choose Python **3.12**, then **Deploy**.
 
 After changing a contract, run `npm run export:contracts` so the app uses the new bytecode.
