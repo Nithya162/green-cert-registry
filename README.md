@@ -5,7 +5,7 @@
 CSE 540: Engineering Blockchain Applications · Project 3 (Open Innovation) · Team G3
 Shri Nithya, Akash Radhakrishnan Jayasankar, Nithyashree Ravikumar, Mithun Menon, Lakshmi Chandana Koyya
 
-### ▶ [Open the live demo](https://green-cert-registry-6whqkevgfvz2hm68dygzmx.streamlit.app)
+### ▶ [Open the live demo](https://green-cert-registry-6whqkevgfvz2hm68dygzmx.streamlit.app/)
 
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://green-cert-registry-6whqkevgfvz2hm68dygzmx.streamlit.app)
 
