@@ -24,8 +24,10 @@ from web3 import EthereumTesterProvider, Web3
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "data-checker"))
 
-from checker import (Reading, build_submission, decide, group_by_day, hash_submission,  # noqa: E402
-                     load_sample_csv, submission_total_kwh, summarize_reasons)
+from checker import (CAPACITY_MARGIN, HourlyHistory, Reading, build_submission,  # noqa: E402
+                     canonical_text, check_capacity_limit, check_night_generation, check_output_vs_sunlight,
+                     check_sudden_spike, decide, group_by_day, hash_submission, load_sample_csv,
+                     submission_rows, submission_total_kwh, summarize_reasons)
 
 CONTRACTS = json.loads((ROOT / "app" / "contracts.json").read_text())
 SAMPLE_DAYS = group_by_day(load_sample_csv())          # 14 days of hourly data
@@ -45,6 +47,7 @@ ACCOUNTS = {
     "Windy Farm": 5,
     "Shady Farm": 6,   # never registered: used to show what outsiders cannot do
 }
+CUSTOM_FARM_ACCOUNTS = [7, 8, 9]   # free accounts for farms that visitors register themselves
 ROLE_OF = {
     "Regulator": "Regulator", "Data Checker": "Data Checker", "Sunny Farm": "Producer",
     "Windy Farm": "Producer", "Company X": "Buyer", "Company Y": "Buyer", "Shady Farm": "Not registered",
@@ -100,6 +103,13 @@ class Outcome:
     ok: bool
     message: str          # plain-English result
     detail: str = ""      # contract error name, for the curious
+    tx: str = ""          # transaction hash (successful transactions)
+    block: int = 0
+    gas: int = 0
+
+    @property
+    def tx_line(self) -> str:
+        return f"Tx {self.tx[:10]}…{self.tx[-6:]} · block {self.block} · gas used {self.gas:,}" if self.tx else ""
 
 
 def fmt_time(ts: int) -> str:
@@ -118,7 +128,11 @@ class DemoChain:
         accounts = self.w3.eth.accounts
         self.address = {name: accounts[i] for name, i in ACCOUNTS.items()}
         self.name_of = {a.lower(): n for n, a in self.address.items()}
+        self.role_of = dict(ROLE_OF)
+        self.custom_farms: list[str] = []
         self.submissions: dict[str, dict] = {}   # dataHash -> raw data (what the Data Checker reads)
+        self.hourly_history = HourlyHistory()           # approved output per hour, for the spike rule
+        self.last_tx: Optional[Outcome] = None
 
         self.roles = self._deploy("RoleRegistry", self.address["Regulator"])
         self.certs = self._deploy("CertificateRegistry", self.roles.address)
@@ -150,8 +164,11 @@ class DemoChain:
         """Sends a transaction as `actor` and explains the result in plain English."""
         try:
             tx = fn.transact({"from": self.address[actor]})
-            self.w3.eth.wait_for_transaction_receipt(tx)
-            return Outcome(True, success)
+            receipt = self.w3.eth.wait_for_transaction_receipt(tx)
+            outcome = Outcome(True, success, tx="0x" + tx.hex().removeprefix("0x"),
+                              block=receipt.blockNumber, gas=receipt.gasUsed)
+            self.last_tx = outcome
+            return outcome
         except Exception as err:  # reverts surface differently per backend; decode below
             name, detail = self._decode(err)
             if not name and not detail.startswith("0x"):
@@ -223,26 +240,113 @@ class DemoChain:
 
     def run_data_checker(self) -> list[dict]:
         """Checks every pending reading with the real Data Checker rules and records the decision."""
-        results = []
-        for r in self.readings():
-            if r["status"] != "Pending":
-                continue
-            onchain = {"producer": r["producer"], "periodStart": r["start"], "periodEnd": r["end"],
-                       "energyKWh": r["energy"], "dataHash": r["hash"]}
-            capacity = self.roles.functions.getProducer(r["producer"]).call()[3]
-            decision = decide(onchain, self.submissions.get(r["hash"].lower()), capacity)
-            before = self.certs.functions.totalCertificates().call()
-            if decision.is_valid:
-                outcome = self.send("Data Checker", self.certs.functions.approveReading(r["id"]))
-                issued = self.certs.functions.totalCertificates().call() - before
-                text = f"Approved: {issued} certificate(s) issued" if outcome.ok else outcome.message
-            else:
-                reason = summarize_reasons(decision.reasons)
-                outcome = self.send("Data Checker", self.certs.functions.flagReading(r["id"], reason))
-                text = "Flagged for the regulator" if outcome.ok else outcome.message
-            results.append({"reading": r["id"], "farm": self.label(r["producer"]), "approved": decision.is_valid,
-                            "result": text, "reasons": decision.reasons})
-        return results
+        return [self.check_reading(r) for r in self.readings() if r["status"] == "Pending"]
+
+    def check_reading(self, r: dict) -> dict:
+        """Runs the Data Checker on one pending reading and records approve/flag on chain."""
+        onchain = {"producer": r["producer"], "periodStart": r["start"], "periodEnd": r["end"],
+                   "energyKWh": r["energy"], "dataHash": r["hash"]}
+        capacity = self.roles.functions.getProducer(r["producer"]).call()[3]
+        submission = self.submissions.get(r["hash"].lower())
+        hours = self.hourly_checks(submission, capacity) if submission else []
+        decision = decide(onchain, submission, capacity, self.hourly_history)
+        before = self.certs.functions.totalCertificates().call()
+        if decision.is_valid:
+            outcome = self.send("Data Checker", self.certs.functions.approveReading(r["id"]))
+            issued = self.certs.functions.totalCertificates().call() - before
+            text = f"Approved: {issued} certificate(s) issued" if outcome.ok else outcome.message
+            if outcome.ok:
+                self.hourly_history.add(submission_rows(submission))
+        else:
+            issued = 0
+            reason = summarize_reasons(decision.reasons)
+            outcome = self.send("Data Checker", self.certs.functions.flagReading(r["id"], reason))
+            text = "Flagged for the regulator" if outcome.ok else outcome.message
+        return {"reading": r["id"], "farm": self.label(r["producer"]), "approved": decision.is_valid and outcome.ok,
+                "result": text, "reasons": decision.reasons, "issued": issued, "hours": hours, "outcome": outcome}
+
+    def hourly_checks(self, submission: dict, capacity_kw: float) -> list[dict]:
+        """Result of each plausibility rule for each hour (for the step-by-step view)."""
+        rows = []
+        for row in submission_rows(submission):
+            usual = self.hourly_history.average(row.producer_address, row.hour)
+            night = check_night_generation(row)
+            sun = check_output_vs_sunlight(row, capacity_kw)
+            cap = check_capacity_limit(row, capacity_kw)
+            spike = check_sudden_spike(row, usual)
+            rows.append({"hour": row.timestamp[11:16], "kwh": row.energy_kwh, "sun": row.irradiance,
+                         "expected": capacity_kw * row.irradiance, "night": night is None, "sunlight": sun is None,
+                         "capacity": cap is None, "spike": spike is None,
+                         "ok": not any((night, sun, cap, spike))})
+        return rows
+
+    # ------------------------------------------------------------------ visitor's own data
+    def add_farm(self, name: str, location: str, capacity_kw: int) -> Outcome:
+        """Registers a farm the visitor names (the regulator signs the transaction)."""
+        name = name.strip()
+        if not name or not location.strip():
+            return Outcome(False, "Please enter a farm name and location.")
+        if name in self.address:
+            return Outcome(False, f"“{name}” is already used. Choose another name.")
+        if len(self.custom_farms) >= len(CUSTOM_FARM_ACCOUNTS):
+            return Outcome(False, "This demo allows three custom farms. Restart the demo to add more.")
+        address = self.w3.eth.accounts[CUSTOM_FARM_ACCOUNTS[len(self.custom_farms)]]
+        meter = f"MTR-{3001 + len(self.custom_farms)}"
+        outcome = self.send("Regulator", self.roles.functions.registerProducer(
+            address, name, meter, location.strip(), int(capacity_kw)),
+            f"{name} registered by the regulator: {capacity_kw:,} kW, meter {meter}, {location.strip()}.")
+        if outcome.ok:
+            self.address[name] = address
+            self.name_of[address.lower()] = name
+            self.role_of[name] = "Producer"
+            self.custom_farms.append(name)
+        return outcome
+
+    def capacity(self, producer: str) -> int:
+        return self.roles.functions.getProducer(self.address[producer]).call()[3]
+
+    def last_period_end(self, producer: str) -> int:
+        return self.certs.functions.getLastPeriodEnd(self.address[producer]).call()
+
+    def process_custom(self, producer: str, day: str, hours: list[tuple[int, float, float]],
+                       claimed_kwh: Optional[int] = None) -> dict:
+        """
+        Full pipeline for data the visitor typed in:
+          1. build the submission and its keccak256 fingerprint
+          2. on-chain checks (submitReading)
+          3. Data Checker (approve or flag), hour by hour
+        Returns everything needed to show each stage.
+        """
+        address = self.address[producer]
+        rows = [Reading(address, f"{day}T{h:02d}:00", float(kwh), float(sun)) for h, kwh, sun in hours]
+        start = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
+        submission = build_submission(address, rows, start, start + DAY)
+        metered = submission_total_kwh(submission)
+        claimed = metered if claimed_kwh is None else int(claimed_kwh)
+        capacity = self.capacity(producer)
+        result = {
+            "canonical": canonical_text(submission), "hash": hash_submission(submission),
+            "metered": metered, "claimed": claimed, "start": start, "capacity": capacity,
+            "max_possible": int(capacity * 24 * CAPACITY_MARGIN),
+            "last_end": self.last_period_end(producer), "submit": None, "check": None,
+        }
+        submit = self.send(producer, self.certs.functions.submitReading(start, start + DAY, claimed, result["hash"]),
+                           f"Accepted by the smart contract as reading #"
+                           f"{self.certs.functions.totalReadings().call() + 1}.")
+        result["submit"] = submit
+        if submit.ok:
+            self.submissions[result["hash"]] = submission
+            reading = self.readings()[-1]
+            result["check"] = self.check_reading(reading)
+            result["pending_after"] = self.certs.functions.getPendingEnergyKWh(address).call()
+        return result
+
+    def info(self) -> dict:
+        """Technical facts for the sidebar."""
+        return {
+            "chain_id": self.w3.eth.chain_id, "block": self.w3.eth.block_number,
+            "roles": self.roles.address, "certs": self.certs.address,
+        }
 
     def act(self, actor: str, fn: Callable, success: str) -> Outcome:
         return self.send(actor, fn, success)
@@ -289,7 +393,7 @@ class DemoChain:
 
     def members(self) -> list[dict]:
         rows = []
-        for name in ("Sunny Farm", "Windy Farm"):
+        for name in ("Sunny Farm", "Windy Farm", *self.custom_farms):
             p = self.roles.functions.getProducer(self.address[name]).call()
             rows.append({"Name": name, "Role": "Producer (solar farm)", "Status": PRODUCER_STATUS[p[4]],
                          "Details": f"{p[3]} kW · meter {p[1]} · {p[2]}"})

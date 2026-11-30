@@ -16,8 +16,10 @@ Pages
 
 from __future__ import annotations
 
+import io
 import sys
 import warnings
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -26,7 +28,7 @@ import streamlit as st
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 sys.path.insert(0, str(Path(__file__).resolve().parent / "app"))
 
-from demo_chain import (FAKE_TYPES, ROLE_OF, SAMPLE_DAYS, DemoChain, Outcome,  # noqa: E402
+from demo_chain import (FAKE_TYPES, SAMPLE_DAYS, DemoChain, Outcome,  # noqa: E402
                         fmt_day, fmt_time)
 
 st.set_page_config(page_title="Green Certificate Registry", page_icon="🌱", layout="wide")
@@ -66,6 +68,17 @@ st.markdown(f"""
   .gc-timeline div {{ margin-bottom: 8px; }}
   .gc-timeline b {{ color: {MAROON}; }}
   button[data-baseweb="tab"] p {{ font-size: 1rem; font-weight: 600; }}
+  .gc-kv {{ background:#FFFFFF; border:1px solid {MAROON_LIGHT}; border-radius:10px; padding:10px 12px;
+    margin-bottom:12px; font-size:.84rem; }}
+  .gc-kv-title {{ color:{MAROON}; font-weight:700; font-size:.78rem; letter-spacing:.06em;
+    text-transform:uppercase; margin-bottom:6px; }}
+  .gc-kv-row {{ display:flex; justify-content:space-between; gap:10px; padding:4px 0;
+    border-top:1px solid #F4ECEF; }}
+  .gc-kv-row:first-of-type {{ border-top:none; }}
+  .gc-kv-row span:first-child {{ color:#555; }}
+  .gc-kv-row span:last-child {{ text-align:right; }}
+  .gc-kv small {{ color:#999; }}
+  .gc-kv code {{ font-size:.78rem; color:{MAROON}; background:{MAROON_TINT}; }}
 </style>
 """, unsafe_allow_html=True)
 
@@ -129,6 +142,8 @@ def show_flash(key: str, sticky: bool = False):
     if isinstance(outcome, Outcome):
         if outcome.ok:
             st.success(outcome.message)
+            if outcome.tx_line:
+                st.caption(outcome.tx_line)
         else:
             st.error(f"**Blocked.** {outcome.message}")
             if outcome.detail:
@@ -184,22 +199,47 @@ if s["paused"]:
     st.warning("The regulator has paused the registry (emergency stop). Unpause it under "
                "**Try it yourself → Regulator**.")
 
+def short(address: str) -> str:
+    return f"{address[:6]}…{address[-4:]}"
+
+
 with st.sidebar:
-    st.markdown("### About this demo")
-    st.write("You are using a **private blockchain** that runs the project's real smart contracts. "
-             "It is yours alone: nothing you do affects other visitors.")
-    st.markdown("**Demo members**")
-    st.markdown("- **Regulator**: energy authority\n- **Sunny Farm**, **Windy Farm**: solar farms (500 kW)\n"
-                "- **Company X**, **Company Y**: buyers\n- **Data Checker**: checks meter data\n"
-                "- **Shady Farm**: not registered")
+    info = c.info()
+    st.markdown("### System overview")
+    st.caption("Each session runs its own private blockchain with the project's compiled contracts. "
+               "State is isolated per visitor and resets on restart.")
+
+    def kv(rows, title):
+        items = "".join(f'<div class="gc-kv-row"><span>{k}</span><span>{v}</span></div>' for k, v in rows)
+        st.markdown(f'<div class="gc-kv"><div class="gc-kv-title">{title}</div>{items}</div>',
+                    unsafe_allow_html=True)
+
+    kv([("Runtime", "Private EVM (py-evm)"), ("Chain ID", f"<code>{info['chain_id']}</code>"),
+        ("Latest block", f"<code>#{info['block']}</code>")], "Network")
+    kv([("RoleRegistry", f"<code>{short(info['roles'])}</code>"),
+        ("CertificateRegistry", f"<code>{short(info['certs'])}</code>"),
+        ("Compiler", "Solidity 0.8.24"), ("Libraries", "OpenZeppelin 5: AccessControl, Pausable")],
+       "Smart contracts")
+    kv([("Data Checker", "Python rule engine"), ("Integrity", "keccak256 data fingerprint"),
+        ("Rules", "night output, output vs. sunlight, capacity, spikes")], "Off-chain oracle")
+
+    accounts = ["Regulator", "Data Checker", "Sunny Farm", "Windy Farm", *c.custom_farms,
+                "Company X", "Company Y", "Shady Farm"]
+    kv([(f"{n}<br><small>{c.role_of[n]}</small>", f"<code>{short(c.address[n])}</code>") for n in accounts],
+       "Accounts")
+
+    if c.last_tx:
+        kv([("Hash", f"<code>{c.last_tx.tx[:10]}…{c.last_tx.tx[-4:]}</code>"), ("Block", f"#{c.last_tx.block}"),
+            ("Gas used", f"{c.last_tx.gas:,}")], "Last transaction")
     st.divider()
-    if st.button("Restart the demo", use_container_width=True, help="Start again with a fresh blockchain"):
+    if st.button("Restart the demo", width="stretch", help="Start again with a fresh blockchain"):
         reset()
         st.rerun()
-    st.caption("Source code and documentation: github.com/Nithya162/green-cert-registry")
+    st.caption("Source code and documentation: [github.com/Nithya162/green-cert-registry]"
+               "(https://github.com/Nithya162/green-cert-registry)")
 
-tab_tour, tab_try, tab_registry, tab_how = st.tabs(
-    ["Guided demo", "Try it yourself", "Registry", "How it works"])
+tab_tour, tab_own, tab_try, tab_registry, tab_how = st.tabs(
+    ["Guided demo", "Process your own data", "Try it yourself", "Registry", "How it works"])
 
 # ----------------------------------------------------------------------
 # Guided demo
@@ -217,7 +257,7 @@ def step(number: int, title: str, who: str, text: str, done: bool, enabled: bool
         cols = st.columns([1, 3])
         with cols[0]:
             clicked = st.button(button, key=f"btn_{key}", disabled=not enabled or done, type="primary",
-                                use_container_width=True)
+                                width="stretch")
         with cols[1]:
             if not enabled and not done:
                 st.caption("Complete the previous step first.")
@@ -299,6 +339,224 @@ with tab_tour:
         st.success("**Tour complete.** Open the **Registry** tab to see the full public record, including "
                    f"certificate #{cert_id}'s history, or explore freely under **Try it yourself**.")
 
+
+# ----------------------------------------------------------------------
+# Process your own data
+# ----------------------------------------------------------------------
+CHECK_OF_ERROR = {
+    "Unauthorized": "Farm is registered and active",
+    "ProducerNotActive": "Farm is registered and active",
+    "InvalidPeriod": "Period has ended and is valid",
+    "PeriodTooLong": "Period has ended and is valid",
+    "OverlappingPeriod": "No overlap with the farm's previous reading",
+    "ZeroEnergy": "Claimed energy is within physical capacity",
+    "EnergyAboveLimit": "Claimed energy is within physical capacity",
+    "ExceedsCapacity": "Claimed energy is within physical capacity",
+    "DuplicateDataHash": "Data fingerprint has never been used",
+    "InvalidDataHash": "Data fingerprint has never been used",
+    "EnforcedPause": "Registry is not paused",
+}
+ONCHAIN_CHECKS = ["Registry is not paused", "Farm is registered and active", "Period has ended and is valid",
+                  "Claimed energy is within physical capacity", "Data fingerprint has never been used",
+                  "No overlap with the farm's previous reading"]
+PRESETS = {"Typical sunny day": "2026-01-05", "Cloudy day": "2026-01-02", "Empty (all zeros)": None}
+
+
+def preset_table(preset: str, capacity: int) -> pd.DataFrame:
+    """24 hourly rows from the sample profile, scaled to the farm's capacity."""
+    day = PRESETS[preset]
+    if day is None:
+        return pd.DataFrame({"Hour": [f"{h:02d}:00" for h in range(24)], "Energy (kWh)": 0.0,
+                             "Sunlight (kW/m²)": 0.0})
+    scale = capacity / 500
+    rows = SAMPLE_DAYS[day]
+    return pd.DataFrame({"Hour": [r.timestamp[11:16] for r in rows],
+                         "Energy (kWh)": [round(r.energy_kwh * scale, 1) for r in rows],
+                         "Sunlight (kW/m²)": [r.irradiance for r in rows]})
+
+
+def table_from_csv(upload) -> pd.DataFrame:
+    df = pd.read_csv(upload)
+    cols = {c.lower().strip(): c for c in df.columns}
+    energy = next((cols[k] for k in cols if "energy" in k or "kwh" in k), None)
+    sun = next((cols[k] for k in cols if "sun" in k or "irr" in k), None)
+    if energy is None or sun is None or len(df) != 24:
+        raise ValueError("The CSV needs 24 rows and two columns: energy (kWh) and sunlight / irradiance (kW/m²).")
+    return pd.DataFrame({"Hour": [f"{h:02d}:00" for h in range(24)],
+                         "Energy (kWh)": pd.to_numeric(df[energy], errors="coerce").fillna(0).astype(float),
+                         "Sunlight (kW/m²)": pd.to_numeric(df[sun], errors="coerce").fillna(0).astype(float)})
+
+
+def tick(ok: bool) -> str:
+    return "✓ Pass" if ok else "✗ Fail"
+
+
+def show_pipeline(result: dict):
+    st.markdown("#### Processing result")
+
+    with st.container(border=True):
+        st.markdown('<span class="gc-step-num done">1</span><b>Data fingerprint</b>'
+                    '<span class="gc-who">off chain · producer</span>', unsafe_allow_html=True)
+        st.caption("The hourly data is written in a fixed text format and hashed with keccak256. Only this "
+                   "32-byte fingerprint goes on chain; any later edit to the data changes it.")
+        text = result["canonical"]
+        st.code(text if len(text) < 180 else text[:180] + " …", language=None)
+        st.markdown(f"Fingerprint (dataHash): `{result['hash']}`")
+        st.markdown(f"Metered total: **{result['metered']:,} kWh** · claimed on chain: **{result['claimed']:,} kWh**")
+
+    submit = result["submit"]
+    with st.container(border=True):
+        st.markdown(f'<span class="gc-step-num {"done" if submit.ok else ""}">2</span><b>Smart contract checks</b>'
+                    '<span class="gc-who">on chain · CertificateRegistry.submitReading</span>', unsafe_allow_html=True)
+        failed_check = CHECK_OF_ERROR.get(submit.detail.split("(")[0]) if not submit.ok else None
+        rows, seen_fail = [], False
+        for check in ONCHAIN_CHECKS:
+            if submit.ok:
+                status = "✓ Pass"
+            elif check == failed_check:
+                status, seen_fail = "✗ Fail", True
+            else:
+                status = "· Not reached" if seen_fail else "✓ Pass"
+            rows.append({"Check": check, "Result": status})
+        st.dataframe(pd.DataFrame(rows).style.map(
+            lambda v: "color:#1E6B40;font-weight:600" if v.startswith("✓") else
+            ("color:#8C1D40;font-weight:600" if v.startswith("✗") else "color:#888"), subset=["Result"]),
+            hide_index=True, width="stretch")
+        st.caption(f"Capacity limit for this farm: {result['capacity']:,} kW × 24 h × 105% = "
+                   f"{result['max_possible']:,} kWh per day.")
+        if submit.ok:
+            st.success(submit.message)
+            st.caption(submit.tx_line)
+        else:
+            st.error(f"**Rejected on chain.** {submit.message}")
+            st.caption(f"Smart contract response: `{submit.detail}`")
+            st.info("Nothing was recorded. Change the inputs and process again.")
+            return
+
+    check = result["check"]
+    with st.container(border=True):
+        st.markdown(f'<span class="gc-step-num {"done" if check["approved"] else ""}">3</span>'
+                    '<b>Data Checker review</b><span class="gc-who">off chain · oracle</span>', unsafe_allow_html=True)
+        st.markdown(f"- Fingerprint of the raw data matches the chain: **✓ Pass**\n"
+                    f"- Claimed energy equals metered total: **{tick(result['claimed'] == result['metered'])}**")
+        hours = pd.DataFrame([{
+            "Hour": h["hour"], "Energy (kWh)": round(h["kwh"], 1), "Sunlight": h["sun"],
+            "Sunlight explains (kWh)": round(h["expected"], 0),
+            "Night output": tick(h["night"]), "Output vs. sunlight": tick(h["sunlight"]),
+            "Capacity": tick(h["capacity"]), "Spike": tick(h["spike"])} for h in check["hours"]])
+        rule_cols = ["Night output", "Output vs. sunlight", "Capacity", "Spike"]
+        st.dataframe(hours.style.format({"Energy (kWh)": "{:,.1f}", "Sunlight": "{:.3f}",
+                                         "Sunlight explains (kWh)": "{:,.0f}"}).map(
+            lambda v: "color:#1E6B40" if v.startswith("✓") else "color:#8C1D40;font-weight:700;background:#F3E3E8",
+            subset=rule_cols), hide_index=True, width="stretch", height=320)
+        st.caption("Spike checks compare each hour with this farm's approved output at the same hour "
+                   "(active once three days are approved).")
+
+    with st.container(border=True):
+        st.markdown(f'<span class="gc-step-num {"done" if check["approved"] else ""}">4</span><b>Outcome</b>'
+                    '<span class="gc-who">on chain · approveReading / flagReading</span>', unsafe_allow_html=True)
+        if check["approved"]:
+            st.success(f"**Approved.** {check['issued']} certificate(s) issued to {check['farm']} "
+                       f"(1 per 1,000 kWh). {result['pending_after']:,} kWh carried forward to the next reading.")
+        else:
+            st.warning("**Flagged.** No certificates were issued. The regulator can approve or reject it under "
+                       "**Try it yourself → Regulator**.")
+            for reason in check["reasons"][:4]:
+                st.markdown(f"- {reason}")
+        if check["outcome"].tx_line:
+            st.caption(check["outcome"].tx_line)
+
+
+with tab_own:
+    st.markdown("#### Process your own meter data")
+    st.caption("Enter a farm and one day of hourly data. The system processes it exactly as it would in "
+               "production: data fingerprint → smart contract checks → Data Checker → certificates.")
+
+    col_a, col_b = st.columns([1, 1.6], gap="large")
+    with col_a:
+        st.markdown("##### 1 · Farm")
+        mode = st.radio("Farm", ["Use an existing farm", "Register a new farm"], horizontal=True,
+                        label_visibility="collapsed")
+        if mode == "Register a new farm":
+            with st.form("new_farm", border=True):
+                name = st.text_input("Farm name", "Tempe Solar")
+                location = st.text_input("Location", "Tempe, AZ")
+                capacity_in = st.number_input("Installed capacity (kW)", min_value=10, max_value=100_000,
+                                              value=1_000, step=50)
+                st.caption("The regulator registers the farm on chain after checking its documents.")
+                if st.form_submit_button("Register farm", type="primary"):
+                    flash("own_farm", c.add_farm(name, location, int(capacity_in)))
+            show_flash("own_farm")
+        farms = ["Sunny Farm", "Windy Farm", *c.custom_farms]
+        farm = st.selectbox("Farm submitting the reading", farms, index=len(farms) - 1)
+        capacity = c.capacity(farm)
+        last_end = c.last_period_end(farm)
+        st.markdown(f"**{farm}** · {capacity:,} kW · status **{c.producer_status(farm)}**")
+        st.caption("Last reported day: " + (fmt_day(last_end - 86400) if last_end else "none yet"))
+
+        st.markdown("##### 2 · Day")
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).date()
+        # Next free day after the farm's last reading; a new farm starts a week back
+        next_day = (datetime.fromtimestamp(last_end, tz=timezone.utc).date() if last_end
+                    else yesterday - timedelta(days=6))
+        if next_day > yesterday:
+            st.info(f"{farm} has already reported every day up to yesterday. Register a new farm to "
+                    "submit more, or pick an earlier day to see the overlap check.")
+        day = st.date_input("Day of the reading", value=min(next_day, yesterday), min_value=date(2025, 1, 1),
+                            max_value=yesterday, help="Must be a finished day after the farm's last reading.")
+
+        st.markdown("##### 4 · Claim")
+        custom_claim = st.checkbox("Claim a custom amount",
+                                   help="Claim more (or less) than the meter total, to test over-claiming.")
+
+    with col_b:
+        st.markdown("##### 3 · Hourly data")
+        p1, p2 = st.columns([1, 1])
+        preset = p1.selectbox("Start from", list(PRESETS), help="Profile scaled to the farm's capacity")
+        upload = p2.file_uploader("…or upload a CSV (24 rows: energy, sunlight)", type="csv")
+        try:
+            base = table_from_csv(upload) if upload else preset_table(preset, capacity)
+        except ValueError as err:
+            st.error(str(err))
+            base = preset_table(preset, capacity)
+        table = st.data_editor(
+            base, key=f"editor_{farm}_{preset}_{upload.name if upload else ''}", hide_index=True,
+            width="stretch", height=330, disabled=["Hour"],
+            column_config={
+                "Energy (kWh)": st.column_config.NumberColumn(min_value=0.0, step=1.0, format="%.1f",
+                                                              help="Energy produced in this hour"),
+                "Sunlight (kW/m²)": st.column_config.NumberColumn(min_value=0.0, max_value=1.5, step=0.01,
+                                                                  format="%.3f",
+                                                                  help="Irradiance from the weather sensor; 1.0 = full sun"),
+            })
+        energy = pd.to_numeric(table["Energy (kWh)"], errors="coerce").fillna(0.0)
+        sun = pd.to_numeric(table["Sunlight (kW/m²)"], errors="coerce").fillna(0.0)
+        metered = int(round(energy.sum() * 1000)) // 1000
+        st.caption(f"Metered total **{metered:,} kWh** → about **{metered // 1000}** certificate(s). "
+                   "Try 100 kWh at 02:00, or double the midday values, to see the checks react.")
+        st.download_button("Download as CSV template", table.to_csv(index=False).encode(),
+                           file_name="hourly_reading.csv", mime="text/csv")
+
+    claimed = None
+    if custom_claim:
+        claimed = st.number_input("Energy to claim on chain (kWh)", min_value=1, value=max(metered + 500, 1), step=100)
+
+    if st.button("Process my reading", type="primary", width="stretch"):
+        if (energy < 0).any() or (sun < 0).any():
+            st.error("Energy and sunlight cannot be negative.")
+        elif metered <= 0 and not claimed:
+            st.error("The day has no energy. Enter some hourly values first.")
+        else:
+            hours = [(h, float(energy.iloc[h]), float(sun.iloc[h])) for h in range(24)]
+            st.session_state.setdefault("results", {})["own"] = c.process_custom(
+                farm, day.isoformat(), hours, claimed)
+            st.session_state.last = "own"
+            st.rerun()
+
+    own_result = st.session_state.get("results", {}).get("own")
+    if own_result and st.session_state.get("last") == "own":
+        show_pipeline(own_result)
+
 # ----------------------------------------------------------------------
 # Try it yourself
 # ----------------------------------------------------------------------
@@ -315,10 +573,11 @@ ROLE_HELP = {
 with tab_try:
     left, right = st.columns([1, 2.2], gap="large")
     with left:
-        actor = st.selectbox("Act as", list(ROLE_HELP), index=1)
-        st.markdown(f"**Role:** {ROLE_OF[actor]}")
-        st.caption(ROLE_HELP[actor])
-        if ROLE_OF[actor] == "Producer":
+        actors = list(ROLE_HELP)[:3] + c.custom_farms + list(ROLE_HELP)[3:]
+        actor = st.selectbox("Act as", actors, index=1)
+        st.markdown(f"**Role:** {c.role_of[actor]}")
+        st.caption(ROLE_HELP.get(actor, "A farm you registered under “Process your own data”."))
+        if c.role_of[actor] == "Producer":
             st.markdown(f"**Status:** {c.producer_status(actor)}")
             pending = c.certs.functions.getPendingEnergyKWh(c.address[actor]).call()
             st.caption(f"Energy waiting for the next certificate: {pending:,} kWh "
@@ -326,7 +585,8 @@ with tab_try:
 
     with right:
         # Registered buyers first, then accounts that will be refused (to show the check)
-        others = [n for n in ("Company X", "Company Y", "Windy Farm", "Sunny Farm", "Shady Farm") if n != actor]
+        others = [n for n in ("Company X", "Company Y", "Windy Farm", "Sunny Farm", *c.custom_farms, "Shady Farm")
+                  if n != actor]
 
         def certificate_actions(owner: str):
             mine = c.certificates_of(owner)
@@ -337,7 +597,7 @@ with tab_try:
             st.dataframe(styled(pd.DataFrame([{
                 "Certificate": f"#{x['id']}", "From": c.label(x["producer"]), "Reading": f"#{x['reading']}",
                 "Status": x["status"], "Claim note": x["note"]} for x in mine])),
-                hide_index=True, use_container_width=True)
+                hide_index=True, width="stretch")
             with st.form(f"cert_{owner}", border=True):
                 cols = st.columns([1, 1, 2])
                 cert = cols[0].selectbox("Certificate", [x["id"] for x in mine], format_func=lambda i: f"#{i}")
@@ -355,7 +615,7 @@ with tab_try:
                     flash("certs", outcome)
             show_flash("certs")
 
-        role = ROLE_OF[actor]
+        role = c.role_of[actor]
         if role == "Producer" or actor == "Shady Farm":
             st.markdown("##### Submit a meter reading")
             with st.form(f"submit_{actor}", border=True):
@@ -377,7 +637,7 @@ with tab_try:
                     st.dataframe(styled(pd.DataFrame([{
                         "Reading": f"#{r['id']}", "Day": fmt_day(r["start"]), "Energy (kWh)": f"{r['energy']:,}",
                         "Status": r["status"], "Data Checker note": r["note"]} for r in reversed(mine)])),
-                        hide_index=True, use_container_width=True)
+                        hide_index=True, width="stretch")
                     st.caption("Pending readings are decided when the Data Checker runs (act as Data Checker).")
                 certificate_actions(actor)
 
@@ -390,7 +650,7 @@ with tab_try:
             if pending:
                 st.dataframe(pd.DataFrame([{
                     "Reading": f"#{r['id']}", "Farm": c.label(r["producer"]), "Day": fmt_day(r["start"]),
-                    "Energy (kWh)": f"{r['energy']:,}"} for r in pending]), hide_index=True, use_container_width=True)
+                    "Energy (kWh)": f"{r['energy']:,}"} for r in pending]), hide_index=True, width="stretch")
             else:
                 st.info("Nothing to check. Submit a reading as Sunny Farm or Windy Farm first.")
             st.caption("The checker re-computes the data fingerprint, confirms the claimed energy matches the "
@@ -473,7 +733,7 @@ with tab_registry:
             st.dataframe(styled(pd.DataFrame([{
                 "Certificate": f"#{x['id']}", "Produced by": c.label(x["producer"]), "Owner": c.label(x["owner"]),
                 "From reading": f"#{x['reading']}", "Status": x["status"], "Claim note": x["note"]}
-                for x in certificates])), hide_index=True, use_container_width=True)
+                for x in certificates])), hide_index=True, width="stretch")
         else:
             st.info("No certificates yet.")
     with right:
@@ -493,10 +753,10 @@ with tab_registry:
         "Reading": f"#{r['id']}", "Farm": c.label(r["producer"]), "Day": fmt_day(r["start"]),
         "Energy (kWh)": f"{r['energy']:,}", "Status": r["status"], "Data Checker note": r["note"],
         "Data fingerprint": r["hash"][:18] + "…"} for r in reversed(readings)])),
-        hide_index=True, use_container_width=True)
+        hide_index=True, width="stretch")
 
     st.markdown("##### Members")
-    st.dataframe(styled(pd.DataFrame(c.members())), hide_index=True, use_container_width=True)
+    st.dataframe(styled(pd.DataFrame(c.members())), hide_index=True, width="stretch")
 
 # ----------------------------------------------------------------------
 # How it works
@@ -517,7 +777,7 @@ with tab_how:
             {"Stakeholder": "Data Checker", "Can": "Approve readings (creates certificates) or flag them"},
             {"Stakeholder": "Buyer", "Can": "Receive, resell and retire certificates"},
             {"Stakeholder": "Public", "Can": "Verify any reading, certificate or member"},
-        ]), hide_index=True, use_container_width=True)
+        ]), hide_index=True, width="stretch")
     with b:
         st.markdown("##### What is checked, and where")
         st.markdown("""

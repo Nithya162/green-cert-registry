@@ -273,6 +273,7 @@ needs MetaMask, keys or test ETH, and one visitor cannot affect another.
 | Page | What you can do |
 |---|---|
 | **Guided demo** | Six one-click steps: farm reports energy → Data Checker approves → farm sells → company retires → cheating attempts are stopped → regulator rejects the fake reading |
+| **Process your own data** | Register your own farm (name, location, capacity), pick a day, type or upload 24 hourly values of energy and sunlight, optionally claim a custom amount. The page shows each stage: keccak256 fingerprint → on-chain checks (pass/fail per check, transaction hash and gas) → Data Checker result for every hour and rule → certificates issued or reading flagged |
 | **Try it yourself** | Act as any stakeholder (regulator, two farms, Data Checker, two companies, an unregistered farm) and do anything that role may do, including submitting fake data |
 | **Registry** | Public record: every certificate with its history, every reading, every member |
 | **How it works** | The problem, the roles, and what is checked on chain and off chain |
