@@ -3,7 +3,7 @@
 **Renewable energy certificates on a blockchain: one owner, one permanent history, checked data.**
 
 CSE 540: Engineering Blockchain Applications · Project 3 (Open Innovation) · Team G3
-Shri Nithya, Akash Radhakrishnan Jayasankar, Nithyashree Ravikumar, Mithun Menon, Lakshmi Chandana Koyya
+Shri Nithya, Akash Radhakrishnan Jayasank, Nithyashree Ravikumar, Mithun Menon, Lakshmi Chandana Koyya
 
 ### ▶ [Open the live demo](https://green-cert-registry-6whqkevgfvz2hm68dygzmx.streamlit.app/)
 
